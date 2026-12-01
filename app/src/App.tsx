@@ -19,6 +19,24 @@ export default function App() {
   return <Main initial={state} />;
 }
 
+/** Which deck the editor shows. The current one while it is connected; when it goes away, the deck
+ *  that was just connected, else the first connected one (MX first: its keys carry no labels, then
+ *  the DIV Deck Pro, then the Touch); with none connected, keep the current one. */
+const MODEL_ORDER: Record<string, number> = { mx: 0, pro43: 1, pro: 2 };
+function pickDeckId(list: DeckInfo[], old: DeckInfo[], current: string | null): string | null {
+  const cur = list.find((d) => d.id === current);
+  if (cur?.connected) return cur.id;
+  const on = list.filter((d) => d.connected);
+  const fresh = on.filter((d) => !old.find((o) => o.id === d.id)?.connected);
+  const justLeft = !!cur && !!old.find((o) => o.id === cur.id)?.connected;
+  // a disconnected deck you picked yourself stays until a deck is plugged in
+  if (on.length && (!cur || justLeft || fresh.length)) {
+    const pool = fresh.length ? fresh : on;
+    return [...pool].sort((a, b) => (MODEL_ORDER[a.model] ?? 9) - (MODEL_ORDER[b.model] ?? 9))[0].id;
+  }
+  return cur?.id ?? list[0]?.id ?? null;
+}
+
 function Main({ initial }: { initial: AppStateDto }) {
   const apps = useApps();
   const [config, setConfig] = useState<Config>(initial.config);
@@ -33,7 +51,7 @@ function Main({ initial }: { initial: AppStateDto }) {
     return () => clearTimeout(t);
   }, [saved, apps, proConnected]);
   /** Deck being configured (LED previews, "Gravar no deck", profile choice go to it). */
-  const [deckId, setDeckId] = useState<string | null>(initial.decks[0]?.id ?? null);
+  const [deckId, setDeckId] = useState<string | null>(pickDeckId(initial.decks, [], null));
   const deck = decks.find((d) => d.id === deckId) ?? decks[0] ?? null;
   /** Profile open in the editor. Follows what the selected deck shows. */
   const [active, setActive] = useState(initial.decks[0]?.active ?? initial.config.baseProfile);
@@ -51,13 +69,15 @@ function Main({ initial }: { initial: AppStateDto }) {
       api.onDecks((list) => {
         setDecks((old) => {
           const cur = deckRef.current;
-          const now = list.find((d) => d.id === cur?.id) ?? list[0];
+          // the deck in the editor: a connected one (the one just plugged in when the one shown went away)
+          const nowId = pickDeckId(list, old, cur?.id ?? null);
+          const now = list.find((d) => d.id === nowId);
           const before = old.find((d) => d.id === now?.id);
           // the deck on screen switched profile (focus change or a key): follow it in the editor
           if (now && (!before || before.active !== now.active || !cur || cur.id !== now.id)) setActive(now.active);
+          if (nowId !== cur?.id) setDeckId(nowId);
           return list;
         });
-        if (!deckRef.current && list[0]) setDeckId(list[0].id);
       }),
       api.onFrontApp(setFrontApp),
       api.onKey(({ deck: d, key, down }) => {
