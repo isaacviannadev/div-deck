@@ -169,6 +169,8 @@ export const api = {
   onMacro: (cb: (m: MacroState) => void) => on("macro://state", cb),
 
   onDecks: (cb: (d: DeckInfo[]) => void) => on("deck://decks", cb),
+  onEvent: <T,>(event: string, cb: (payload: T) => void) => on<T>(event, cb),
+  showMain: () => call<void>("show_main_window"),
   onKey: (cb: (e: { deck: string; key: number; down: boolean }) => void) => on("deck://key", cb),
   onFrontApp: (cb: (bundleId: string | null) => void) => on("deck://front-app", cb),
   onMenu: (cb: (id: string) => void) => on("menu://action", cb),

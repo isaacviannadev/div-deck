@@ -2,6 +2,7 @@ mod actions;
 mod apps;
 mod config;
 mod logi;
+mod peek;
 mod recorder;
 mod presets;
 mod presets_v1;
@@ -94,7 +95,16 @@ fn deck_list(app: &AppHandle) -> Vec<DeckDto> {
 }
 
 fn emit_decks(app: &AppHandle) {
-    let _ = app.emit("deck://decks", deck_list(app));
+    let list = deck_list(app);
+    // menu-bar title: the profile on the first connected MX (its keys carry no labels), else any deck
+    let st = app.state::<AppState>();
+    let title = {
+        let cfg = st.config.lock().unwrap();
+        let pick = list.iter().find(|d| d.connected && d.deck.model == "mx").or_else(|| list.iter().find(|d| d.connected));
+        pick.and_then(|d| cfg.profile(&d.active)).map(|p| p.name.clone())
+    };
+    peek::update_tray_title(app, title);
+    let _ = app.emit("deck://decks", list);
 }
 
 /// Decks with a screen: the DIV Deck Touch ("pro", 4") and the DIV Deck Pro ("pro43", 4.3").
@@ -134,7 +144,10 @@ pub(crate) fn on_deck_connected(app: &AppHandle, link: &LinkInfo) {
             let same = cfg.decks.iter().filter(|d| d.name.starts_with(base)).count();
             let name = if same == 0 { base.to_string() } else { format!("{base} {}", same + 1) };
             let profile = cfg.base_profile.clone();
-            cfg.decks.push(DeckConfig { id: link.id.clone(), name, model: link.model.clone(), profile, follow_app: true, flipped: false, status: Default::default() });
+            // an MX has no labels on its keys: switching profile behind your back makes them a guess,
+            // so it starts on manual switching (the screens show what each key does: they follow the app)
+            let follow_app = link.model != "mx";
+            cfg.decks.push(DeckConfig { id: link.id.clone(), name, model: link.model.clone(), profile, follow_app, flipped: false, status: Default::default() });
             let _ = cfg.save(&st.config_path);
         } else if let Some(d) = cfg.deck_mut(&link.id) {
             if d.model != link.model {
@@ -462,6 +475,7 @@ fn push_all(app: &AppHandle) {
 /// that deck's base profile.
 fn set_active(app: &AppHandle, deck: &str, profile: &str, manual: bool) {
     let st = app.state::<AppState>();
+    let mut hud = false;
     {
         let mut cfg = st.config.lock().unwrap();
         if cfg.profile(profile).is_none() {
@@ -478,12 +492,16 @@ fn set_active(app: &AppHandle, deck: &str, profile: &str, manual: bool) {
                 let _ = cfg.save(&st.config_path);
             }
         }
-        if st.decks.info(deck).is_some() {
-            st.active.lock().unwrap().insert(deck.to_string(), profile.to_string());
+        if let Some(link) = st.decks.info(deck) {
+            let prev = st.active.lock().unwrap().insert(deck.to_string(), profile.to_string());
+            hud = link.model == "mx" && prev.as_deref() != Some(profile);
         }
     }
     push_deck(app, deck);
     emit_decks(app);
+    if hud {
+        peek::show_hud(app, deck, profile);
+    }
 }
 
 /// Watch the frontmost app and switch every deck that follows the focus to its linked profile
@@ -618,6 +636,15 @@ fn set_profile(app: AppHandle, st: tauri::State<AppState>, deck: Option<String>,
             }
         }
     }
+}
+
+/// From the menu-bar panel: open the app.
+#[tauri::command]
+fn show_main_window(app: AppHandle) {
+    if let Some(p) = app.get_webview_window("peek") {
+        let _ = p.hide();
+    }
+    show_main(&app);
 }
 
 #[derive(Clone, Serialize)]
@@ -987,11 +1014,17 @@ pub fn run() {
             let quit = MenuItem::with_id(app, "quit", "Sair", true, None::<&str>)?;
             let sep = tauri::menu::PredefinedMenuItem::separator(app)?;
             let menu = Menu::with_items(app, &[&show, &upd, &sep, &quit])?;
-            let mut tray = TrayIconBuilder::with_id("divdeck").menu(&menu).tooltip("DIV Deck");
+            // left click: the keys of the active profile (peek panel); right click: this menu
+            let mut tray = TrayIconBuilder::with_id("divdeck")
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_tray_icon_event(|t, e| peek::on_tray_event(t.app_handle(), e))
+                .tooltip("DIV Deck");
             if let Ok(icon) = tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png")) {
                 tray = tray.icon(icon).icon_as_template(true);
             }
             tray.build(app)?;
+            peek::create_windows(app.handle())?;
 
             serial::spawn(app.handle().clone(), decks.clone());
             spawn_front_app_watcher(app.handle().clone());
@@ -1010,6 +1043,12 @@ pub fn run() {
                 api.prevent_close();
                 let _ = window.hide();
             }
+            // the peek panel closes like a menu when you click elsewhere
+            if let WindowEvent::Focused(false) = event {
+                if window.label() == "peek" {
+                    let _ = window.hide();
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             get_state,
@@ -1020,6 +1059,7 @@ pub fn run() {
             update_deck,
             forget_deck,
             set_profile,
+            show_main_window,
             test_action,
             preview_led,
             preview_brightness,

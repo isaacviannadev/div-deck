@@ -155,7 +155,7 @@ function CustomIcon({ k, size }: { k: KeyConfig; size: number }) {
   return <canvas ref={ref} className="custom-icon" style={{ width: size, height: size }} />;
 }
 
-function KeyGlyph({ k, size }: { k: KeyConfig; size: number }) {
+export function KeyGlyph({ k, size }: { k: KeyConfig; size: number }) {
   const a = k.action;
   if (k.icon && (k.icon.kind === "brand" || k.icon.kind === "emoji" || k.icon.kind === "image")) return <CustomIcon k={k} size={size} />;
   if (a.type === "openApp" && a.path && k.icon?.kind !== "none") return <AppIcon path={a.path} size={size} />;
@@ -167,7 +167,7 @@ function KeyGlyph({ k, size }: { k: KeyConfig; size: number }) {
 }
 
 /** A Pro tile drawn by the same code that renders the picture sent to the deck: what you see is what it shows. */
-function FaceTile({ k, profiles, bg = "000000", glass = false }: { k: KeyConfig; profiles: Profile[]; bg?: string; glass?: boolean }) {
+export function FaceTile({ k, profiles, bg = "000000", glass = false }: { k: KeyConfig; profiles: Profile[]; bg?: string; glass?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const apps = useApps();
   const sig = JSON.stringify([k, profiles.map((p) => [p.id, p.name]), apps.length, bg, glass]);
