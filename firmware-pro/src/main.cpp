@@ -112,7 +112,8 @@ static Tile tiles[KEYS];
 static bool tileDirty[KEYS];
 static char profileName[32] = "";
 static uint32_t pressColor = 0xFFFFFF;
-static uint32_t bgColor = 0x000000;   // behind the tiles and the status bar (per profile, from the app: "K rrggbb")
+static uint32_t bgColor = 0x000000;
+static bool fullRedraw = false;   // behind the tiles and the status bar (per profile, from the app: "K rrggbb")
 static uint8_t brightness = 48, rotation = 3;   // 3: the Pro case holds the panel upside down
 static uint32_t lastPing = 0;
 static bool wasStandalone = true;
@@ -526,7 +527,7 @@ static void handleLine(char *line) {
     for (uint8_t k = 0; k < KEYS; k++) { tiles[k].color = col; tileDirty[k] = true; }
     Serial.println("OK");
   } else if (!strcmp(cmd, "K") && parseHex(rest, col)) {   // background colour of the active profile
-    if (col != bgColor) { bgColor = col; saveSettings(); drawAll(); }
+    if (col != bgColor) { bgColor = col; saveSettings(); fullRedraw = true; }   // drawn once, on the "R" that ends the profile
     Serial.println("OK");
   } else if (!strcmp(cmd, "P") && parseHex(rest, col)) {
     pressColor = col; Serial.println("OK");
@@ -613,7 +614,8 @@ static void handleLine(char *line) {
     }
     Serial.println("OK");
   } else if (!strcmp(cmd, "R")) {
-    drawDirty(); Serial.println("OK");
+    if (fullRedraw) { fullRedraw = false; drawAll(); } else drawDirty();
+    Serial.println("OK");
   } else if (!strcmp(cmd, "S")) {
     saveSettings(); Serial.println("OK");
   } else {

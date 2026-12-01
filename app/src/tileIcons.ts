@@ -111,7 +111,7 @@ export async function drawKeyIcon(g: CanvasRenderingContext2D, k: KeyConfig, siz
 // 86 x 96 RGB565 big-endian. Same look as the tiles in the app, much nicer than the deck's own fonts.
 
 export const FACE_W = 86, FACE_H = 90;
-const FACE_VERSION = "f4";
+const FACE_VERSION = "f3";   // keep: changing it makes every deck download all its tile faces again
 
 const SANS = '-apple-system, "SF Pro Text", "Segoe UI", system-ui, sans-serif';
 const SANS_D = '-apple-system, "SF Pro Display", "Segoe UI", system-ui, sans-serif';
@@ -277,8 +277,12 @@ async function renderFace(k: KeyConfig, profiles: Profile[], apps: AppInfo[], bg
 
 function faceKey(k: KeyConfig, profiles: Profile[], bg: string): string {
   const icon = k.icon?.kind === "image" ? { kind: "image", h: hash(k.icon.data) } : k.icon ?? null;
-  const pic = k.bgImage ? [hash(k.bgImage), k.showLabel !== false] : null;
-  return JSON.stringify([FACE_VERSION, k.color, faceLabel(k, profiles), k.action.type, k.action, icon, bg, pic]);
+  const key: unknown[] = [FACE_VERSION, k.color, faceLabel(k, profiles), k.action.type, k.action, icon];
+  // only tiles that use the new options get a different hash: the faces the decks already keep in
+  // flash stay valid (a new hash = the deck downloads that face again, ~1 s each over USB)
+  if (bg !== "000000") key.push(bg);
+  if (k.bgImage) key.push([hash(k.bgImage), k.showLabel !== false]);
+  return JSON.stringify(key);
 }
 
 export const profileBg = (p: Profile) => (p.background && /^[0-9a-f]{6}$/i.test(p.background) ? p.background.toLowerCase() : "000000");

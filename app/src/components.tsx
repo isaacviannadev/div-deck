@@ -983,8 +983,17 @@ export function ProfileBackground({ profile, onChange }: { profile: Profile; onC
   const bg = profileBg(profile);
   const wp = profile.wallpaper ?? { kind: "color" as const };
   const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {   // click outside or Esc closes the picker
+    if (!open) return;
+    const down = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", down); document.addEventListener("keydown", key);
+    return () => { document.removeEventListener("mousedown", down); document.removeEventListener("keydown", key); };
+  }, [open]);
+  const pick = (w: Profile["wallpaper"]) => { onChange({ ...profile, wallpaper: w }); setOpen(false); };
   return (
-    <div className="bgbar">
+    <div className="bgbar" ref={box}>
       <span className="bgbar-title">Fundo</span>
       <div className="swatches small">
         {BG_SWATCHES.map((c) => (
@@ -1000,20 +1009,20 @@ export function ProfileBackground({ profile, onChange }: { profile: Profile; onC
       </button>
       {open && (
         <div className="wallpaper-pop">
-          <p className="hint">O DIV Deck Pro (tela 4,3″) pode mostrar uma imagem ou um fundo animado atrás das teclas. No DIV Deck Touch aparece só a cor.</p>
+          <p className="hint"><b>Só para o DIV Deck Pro</b> (tela 4,3″, em breve): imagem ou fundo animado atrás das teclas. O DIV Deck Touch mostra apenas a cor escolhida ao lado.</p>
           <div className="wp-grid">
-            <button className={`wp ${wp.kind === "color" ? "on" : ""}`} onClick={() => onChange({ ...profile, wallpaper: { kind: "color" } })}>
+            <button className={`wp ${wp.kind === "color" ? "on" : ""}`} onClick={() => pick({ kind: "color" })}>
               <span className="wp-swatch" style={{ background: `#${bg}` }} /><span>Só a cor</span>
             </button>
             <label className={`wp ${wp.kind === "image" ? "on" : ""}`}>
               <input type="file" accept="image/png,image/jpeg,image/webp,image/heic" hidden
-                onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) onChange({ ...profile, wallpaper: { kind: "image", image: await imageFileToWallpaper(f) } }); }} />
+                onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) pick({ kind: "image", image: await imageFileToWallpaper(f) }); }} />
               {wp.kind === "image" ? <img src={wp.image} alt="" /> : <span className="wp-swatch add">+</span>}
               <span>{wp.kind === "image" ? "Trocar imagem…" : "Imagem…"}</span>
             </label>
             {WALLPAPERS.map((w) => (
               <button key={w.id} className={`wp ${wp.kind === "animated" && wp.preset === w.id ? "on" : ""}`}
-                onClick={() => onChange({ ...profile, wallpaper: { kind: "animated", preset: w.id } })}>
+                onClick={() => pick({ kind: "animated", preset: w.id })}>
                 <WallpaperCanvas preset={w.id} width={200} height={120} />
                 <span>{w.name}</span>
               </button>
