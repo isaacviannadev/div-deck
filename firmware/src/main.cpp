@@ -20,6 +20,7 @@
 //     C <epoch>                                   local time (seconds, already in the user's zone) - OLED clock
 //     N <name>                                    active profile name - OLED
 //     H <mask>                                    OLED: bit0 on, bit1 time, bit2 date, bit3 profile (saved)
+//     G <mode>                                    light slit: 0 off, 1 rainbow (default), 2 breathe in the press colour (saved)
 //
 // Optional 0.96" SSD1306 OLED (I2C 0x3C/0x3D on OLED_SDA/OLED_SCL, v1.4 pod). It is mounted upside
 // down in the pod, so the image is rotated 180 deg. Without the OLED everything else works as before.
@@ -41,6 +42,8 @@
 #endif
 
 static Adafruit_NeoPixel strip(LED_COUNT, LED_PIN, NEO_GRB + NEO_KHZ800);
+static Adafruit_NeoPixel glow(GLOW_COUNT, GLOW_PIN, NEO_GRB + NEO_KHZ800);
+static uint8_t glowMode = 1;
 static Preferences prefs;
 
 static uint32_t idleColor[KEYS];
@@ -72,6 +75,7 @@ static uint8_t rxLen = 0;
 static void loadSettings() {
   prefs.begin("divdeck", true);
   brightness = min<uint8_t>(prefs.getUChar("bri", BRIGHTNESS_DEFAULT), BRIGHTNESS_MAX);
+  glowMode = min<uint8_t>(prefs.getUChar("glow", 1), 2);
   pressColor = prefs.getUInt("press", 0xFFFFFF);
   oledMask = prefs.getUChar("oled", 0x0F);
   for (uint8_t k = 0; k < KEYS; k++) {
@@ -87,6 +91,7 @@ static void loadSettings() {
 static void saveSettings() {
   prefs.begin("divdeck", false);
   prefs.putUChar("bri", brightness);
+  prefs.putUChar("glow", glowMode);
   prefs.putUInt("press", pressColor);
   prefs.putUChar("oled", oledMask);
   for (uint8_t k = 0; k < KEYS; k++) {
@@ -282,6 +287,10 @@ static void handleLine(char *line) {
     uint8_t m = atoi(a) & 0x0F;
     if (m != oledMask) { oledMask = m; saveSettings(); }
     oledDirty = true; Serial.println("OK");
+  } else if (!strcmp(cmd, "G") && a) {
+    uint8_t m = min(atoi(a), 2);
+    if (m != glowMode) { glowMode = m; saveSettings(); }
+    Serial.println("OK");
   } else if (!strcmp(cmd, "S")) {
     saveSettings(); Serial.println("OK");
   } else {
@@ -304,11 +313,27 @@ static void pollSerial() {
   }
 }
 
+// ---------------------------------------------------------------- light slit
+// Rainbow that flows along the strip; while no app is connected it pulses cyan like the keys.
+static void renderGlow(uint32_t now) {
+  uint8_t pulse = 40 + (uint8_t)(215.0f * (0.5f + 0.5f * sinf(now / 600.0f)));
+  for (uint8_t i = 0; i < GLOW_COUNT; i++) {
+    uint32_t c = 0;
+    if (noHost()) c = scale(strip.Color(0, 200, 255), pulse);
+    else if (glowMode == 1) c = glow.ColorHSV((uint16_t)(now * 12) + i * (65536 / 8));
+    else if (glowMode == 2) c = scale(pressColor, pulse);
+    glow.setPixelColor(i, glow.gamma32(c));
+  }
+  glow.setBrightness(brightness);
+  glow.show();
+}
+
 // ---------------------------------------------------------------- main
 void setup() {
   Serial.begin(SERIAL_BAUD);
   setupMatrix();
   strip.begin();
+  glow.begin();
   loadSettings();
   // power-on self test: sweep each LED in chain order, then show the idle colours
   strip.setBrightness(brightness);
@@ -335,6 +360,8 @@ void loop() {
     lastFrame = now; ledsDirty = false;
     renderLeds();
   }
+  static uint32_t lastGlow = 0;
+  if (now - lastGlow >= 33) { lastGlow = now; renderGlow(now); }
   // OLED: redraw when something changed, every minute for the clock, every second on the splash
   static uint32_t lastOled = 0;
   static int lastMin = -1;

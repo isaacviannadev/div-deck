@@ -23,6 +23,11 @@ constexpr uint8_t LED_COUNT = 15;
 // Brightness cap: 15 LEDs at full white draw ~0.9 A, too much for the DevKit's USB.
 // 96/255 keeps the worst case around 0.35 A.
 constexpr uint8_t BRIGHTNESS_MAX = 96;
+
+// Optional RGB light slit (case v1.5, back-left of the top): a short WS2812B/SK6812 strip, 5 mm wide.
+// Strip 5V -> DevKit 5V/VIN, GND -> GND, DIN -> GPIO19. Without it nothing changes.
+constexpr uint8_t GLOW_PIN = 19;
+constexpr uint8_t GLOW_COUNT = 3;
 constexpr uint8_t BRIGHTNESS_DEFAULT = 48;
 
 // Optional 0.96" SSD1306 OLED (v1.4 pod): VCC -> 3V3, GND -> GND, SDA -> GPIO21, SCL -> GPIO22.

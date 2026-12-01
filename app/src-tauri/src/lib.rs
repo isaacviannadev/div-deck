@@ -364,6 +364,11 @@ pub(crate) fn push_deck(app: &AppHandle, id: &str) {
     st.decks.send(id, format!("H {}", sb.mask()));
     st.decks.send(id, format!("C {}", local_now()));
     if let Some(p) = active.as_deref().and_then(|a| cfg.profile(a)) {
+        if pro {
+            // colour behind the tiles (Touch firmware 0.7.4+; older firmware answers ERR and stays black)
+            let bg = p.background.as_deref().filter(|b| b.len() == 6 && b.chars().all(|c| c.is_ascii_hexdigit())).unwrap_or("000000");
+            st.decks.send(id, format!("K {bg}"));
+        }
         for (k, key) in p.keys.iter().enumerate() {
             st.decks.send(id, format!("L {k} {}", key.color));
             if pro {

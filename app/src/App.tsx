@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, checkForUpdate, isTauri, isWindows, lockedApps, presetOwner, type UpdateInfo, type AppStateDto, type Config, type DeckInfo, type KeyConfig, type Profile } from "./api";
-import { AppPicker, Deck, KeyEditor } from "./components";
+import { AppPicker, Deck, KeyEditor, ProfileBackground } from "./components";
 import { DeckCascader } from "./deckpicker";
 import { AppIcon, Icon, Toggle, appName, useApps } from "./ui";
-import { syncTileIcons } from "./tileIcons";
+import { profileBg, syncTileIcons } from "./tileIcons";
 import { ConfirmHost, Toaster, confirmDialog, dismiss, toast } from "./feedback";
 import "./App.css";
 import logoSvg from "./divdeck-logo.svg?raw";
@@ -442,6 +442,7 @@ function Main({ initial }: { initial: AppStateDto }) {
               }, `move-${profile.id}-${from}-${to}`);
               setSelected(to);
             }} />
+          {deck?.model === "pro" && <ProfileBackground profile={profile} onChange={(p) => updateProfile(() => p, `bg-${profile.id}`)} />}
           <p className="deck-hint">
             {deck && decks.length > 1 ? `${deck.name} · ` : ""}
             Clique numa tecla para editar, ou {deck?.model === "pro" ? "toque-a na tela" : "aperte-a no deck"}. Arraste para trocar de lugar.
@@ -455,7 +456,7 @@ function Main({ initial }: { initial: AppStateDto }) {
       <aside className="panel">
         <div className="panel-top" data-tauri-drag-region />
         <KeyEditor key={`${profile.id}-${selected}`} model={deck?.model ?? "mx"} index={selected} value={profile.keys[selected]} profiles={config.profiles}
-          pressColor={config.pressColor}
+          pressColor={config.pressColor} bg={profileBg(profile)}
           onChange={updateKey}
           onPreviewColor={(c) => deck && api.previewLed(deck.id, selected, c)}
           onTest={() => api.testAction(profile.keys[selected].action)} />

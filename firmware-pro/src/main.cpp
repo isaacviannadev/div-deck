@@ -112,6 +112,7 @@ static Tile tiles[KEYS];
 static bool tileDirty[KEYS];
 static char profileName[32] = "";
 static uint32_t pressColor = 0xFFFFFF;
+static uint32_t bgColor = 0x000000;   // behind the tiles and the status bar (per profile, from the app: "K rrggbb")
 static uint8_t brightness = 48, rotation = 3;   // 3: the Pro case holds the panel upside down
 static uint32_t lastPing = 0;
 static bool wasStandalone = true;
@@ -134,6 +135,7 @@ static void loadSettings() {
   rotation = prefs.getUChar("rot", 3);
   hdrMask = prefs.getUChar("hdr", 0x0F);
   pressColor = prefs.getUInt("press", 0xFFFFFF);
+  bgColor = prefs.getUInt("bg", 0x000000);
   prefs.getString("name", profileName, sizeof profileName);
   bool have = prefs.getBytesLength("tiles2") == sizeof tiles;
   if (have) prefs.getBytes("tiles2", tiles, sizeof tiles);
@@ -160,6 +162,7 @@ static void saveSettings() {
   prefs.putUChar("rot", rotation);
   prefs.putUChar("hdr", hdrMask);
   prefs.putUInt("press", pressColor);
+  prefs.putUInt("bg", bgColor);
   prefs.putString("name", profileName);
   prefs.putBytes("tiles2", tiles, sizeof tiles);
   prefs.end();
@@ -226,6 +229,15 @@ static bool isLight(uint32_t c, float f) {
   return 0.299f * r + 0.587f * g + 0.114f * b > 165;
 }
 
+static uint16_t bg565() { return rgb(bgColor); }
+static bool bgLight() { return isLight(bgColor, 1.0f); }
+static uint16_t emptyTile() {   // empty slot: a little lighter (or darker, on a light background) than the background
+  uint8_t r = (bgColor >> 16) & 0xFF, g = (bgColor >> 8) & 0xFF, b = bgColor & 0xFF;
+  auto mixc = [](uint8_t c, uint8_t t) { return (uint8_t)(c + (t - (int)c) * 0.09f); };
+  uint8_t t = bgLight() ? 0 : 255;
+  return tft.color565(mixc(r, t), mixc(g, t), mixc(b, t));
+}
+
 static void drawSpeaker(int cx, int cy, uint16_t col) {
   tft.fillRect(cx - 16, cy - 6, 7, 12, col);
   tft.fillTriangle(cx - 10, cy, cx - 1, cy - 12, cx - 1, cy + 12, col);
@@ -266,9 +278,9 @@ static void drawTile(uint8_t k, bool pressed) {
   bool empty = !strcmp(t.kind, "none") && !t.label[0];
   uint32_t base = pressed ? pressColor : t.color;
   float f = pressed ? 1.0f : 0.78f;
-  uint16_t bg = empty ? tft.color565(0x15, 0x16, 0x1a) : rgb(base, f);
+  uint16_t bg = empty ? emptyTile() : rgb(base, f);
   uint16_t fg = empty ? tft.color565(0x40, 0x40, 0x44) : (isLight(base, f) ? TFT_BLACK : TFT_WHITE);
-  tft.fillRect(x - 2, y - 2, w + 4, h + 4, TFT_BLACK);
+  tft.fillRect(x - 2, y - 2, w + 4, h + 4, bg565());
   if (haveFace[k] && drawFace(k, x + (w - FACE_W) / 2, y + (h - FACE_H) / 2)) {
     if (pressed) {   // pressed: the app's press colour as a ring, plus a dimmed face
       uint16_t pc = rgb(pressColor);
@@ -305,9 +317,10 @@ static void drawHeader() {
   if (!hdrOn() || covered()) return;
   int w = tft.width(), y = HDR_H / 2 + 2;
   tft.startWrite();
-  tft.fillRect(0, 0, w, gridTop() - 2, TFT_BLACK);
+  tft.fillRect(0, 0, w, gridTop() - 2, bg565());
   tft.setFont(&fonts::Font2);
-  uint16_t fg = tft.color565(0xd8, 0xd8, 0xdc), dim = tft.color565(0x8a, 0x8a, 0x90);
+  bool lt = bgLight();
+  uint16_t fg = lt ? tft.color565(0x1c, 0x1c, 0x20) : tft.color565(0xd8, 0xd8, 0xdc), dim = lt ? tft.color565(0x55, 0x55, 0x5a) : tft.color565(0x8a, 0x8a, 0x90);
   struct tm t; bool ok = nowTm(t);
   char b[24];
   if ((hdrMask & 2) && ok) {
@@ -328,7 +341,7 @@ static void drawHeader() {
 static void drawAll() {
   if (covered()) { for (uint8_t k = 0; k < KEYS; k++) tileDirty[k] = true; return; }
   tft.startWrite();
-  tft.fillScreen(TFT_BLACK);
+  tft.fillScreen(bg565());
   for (uint8_t k = 0; k < KEYS; k++) { drawTile(k, k == touched); tileDirty[k] = false; }
   tft.endWrite();
   drawHeader();
@@ -512,6 +525,9 @@ static void handleLine(char *line) {
   } else if (!strcmp(cmd, "A") && parseHex(rest, col)) {
     for (uint8_t k = 0; k < KEYS; k++) { tiles[k].color = col; tileDirty[k] = true; }
     Serial.println("OK");
+  } else if (!strcmp(cmd, "K") && parseHex(rest, col)) {   // background colour of the active profile
+    if (col != bgColor) { bgColor = col; saveSettings(); drawAll(); }
+    Serial.println("OK");
   } else if (!strcmp(cmd, "P") && parseHex(rest, col)) {
     pressColor = col; Serial.println("OK");
   } else if (!strcmp(cmd, "B") && rest) {
@@ -569,7 +585,7 @@ static void handleLine(char *line) {
       haveFace[k] = true; tileDirty[k] = covered();
       if (covered()) continue;
       int x = tileX(k), y = tileY(k);
-      tft.fillRect(x - 2, y - 2, tileW() + 4, tileH() + 4, TFT_BLACK);
+      tft.fillRect(x - 2, y - 2, tileW() + 4, tileH() + 4, bg565());
       tft.pushImage(x + (tileW() - FACE_W) / 2, y + (tileH() - FACE_H) / 2, FACE_W, FACE_H, (const lgfx::swap565_t *)stage);
     }
     tft.endWrite();
@@ -586,7 +602,7 @@ static void handleLine(char *line) {
     clockBase = atoll(rest); clockAt = millis(); drawHeader(); Serial.println("OK");
   } else if (!strcmp(cmd, "H") && rest) {          // status bar: bit0 on, bit1 time, bit2 date, bit3 profile
     uint8_t m = atoi(rest) & 0x0F;
-    if (m != hdrMask) { hdrMask = m; saveSettings(); tft.fillScreen(TFT_BLACK); drawAll(); }
+    if (m != hdrMask) { hdrMask = m; saveSettings(); drawAll(); }
     Serial.println("OK");
   } else if (!strcmp(cmd, "O") && rest) {
     // the app's "O 1" means upright as seen in the case, where the panel sits upside down

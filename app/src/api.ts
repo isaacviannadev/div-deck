@@ -42,13 +42,27 @@ export interface KeyConfig {
   color: string; // rrggbb
   action: Action;
   icon?: KeyIcon;
+  /** Touch / Pro: picture behind the whole tile (JPEG data URL, 172 x 180). */
+  bgImage?: string;
+  /** Touch / Pro: show the name over the picture (default true). */
+  showLabel?: boolean;
 }
+
+/** DIV Deck Pro (4.3"): what sits behind the tiles. */
+export type Wallpaper =
+  | { kind: "color" }
+  | { kind: "image"; image: string } // JPEG data URL, 800 x 480
+  | { kind: "animated"; preset: string };
 
 export interface Profile {
   id: string;
   name: string;
   apps: string[]; // bundle ids
   keys: KeyConfig[];
+  /** Touch / Pro: colour behind the tiles, rrggbb (default 000000). */
+  background?: string;
+  /** DIV Deck Pro: wallpaper (image or animated). The colour above is used while it loads / as fallback. */
+  wallpaper?: Wallpaper;
 }
 
 export interface Config {

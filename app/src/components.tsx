@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { COLS, api, isWindows, type Action, type AppInfo, type DeckModel, type KeyConfig, type KeyIcon, type LogiDevice, type MacroState, type Profile } from "./api";
-import { EMOJI, FACE_H, FACE_W, brands, drawFace, drawKeyIcon, imageFileToIcon } from "./tileIcons";
+import { EMOJI, FACE_H, FACE_W, brands, drawFace, drawKeyIcon, imageFileToIcon, imageFileToTileBg, imageFileToWallpaper, isEmptyKey, profileBg } from "./tileIcons";
+import { WALLPAPERS, drawWallpaper, wallpaperById } from "./wallpapers";
 import { confirmDialog, toast } from "./feedback";
 import {
-  ACTION_TYPES, AppIcon, Icon, MEDIA, MODS, STEP_TYPES, actionIcon, actionSummary, defaultAction, formatShortcut, hostTargets, keyFromEvent, keyLabel, shortDevice, useApps,
+  ACTION_TYPES, AppIcon, Icon, MEDIA, MODS, STEP_TYPES, actionIcon, actionSummary, defaultAction, formatShortcut, hostTargets, keyFromEvent, keyLabel, shortDevice, useApps, Toggle,
 } from "./ui";
 
 // ------------------------------------------------------------------ app picker
@@ -166,22 +167,26 @@ function KeyGlyph({ k, size }: { k: KeyConfig; size: number }) {
 }
 
 /** A Pro tile drawn by the same code that renders the picture sent to the deck: what you see is what it shows. */
-function FaceTile({ k, profiles }: { k: KeyConfig; profiles: Profile[] }) {
+function FaceTile({ k, profiles, bg = "000000" }: { k: KeyConfig; profiles: Profile[]; bg?: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const apps = useApps();
-  const sig = JSON.stringify([k, profiles.map((p) => [p.id, p.name]), apps.length]);
+  const sig = JSON.stringify([k, profiles.map((p) => [p.id, p.name]), apps.length, bg]);
   useEffect(() => {
     const c = ref.current; if (!c) return;
     let alive = true;
     const S = 3;
     const off = document.createElement("canvas"); off.width = FACE_W * S; off.height = FACE_H * S;
     const g = off.getContext("2d")!; g.scale(S, S);
-    drawFace(g, k, profiles, apps).then((ok) => {
+    drawFace(g, k, profiles, apps, bg).then((ok) => {
       if (!alive) return;
       const out = c.getContext("2d")!;
       c.width = off.width; c.height = off.height;
       if (ok) out.drawImage(off, 0, 0);
-      else { out.fillStyle = "#15161a"; out.beginPath(); out.roundRect(0, 0, c.width, c.height, 15 * S); out.fill(); }
+      else {   // empty slot: a shade off the background, like the deck draws it
+        const n = parseInt(bg, 16), light = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) > 165;
+        out.fillStyle = `color-mix(in srgb, #${bg} 91%, ${light ? "#000" : "#fff"})`;
+        out.beginPath(); out.roundRect(0, 0, c.width, c.height, 15 * S); out.fill();
+      }
     }).catch(() => {});
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -227,9 +232,9 @@ export function Deck({ model = "mx", profile, profiles, selected, pressed, press
   }, [onMove]);
   return (
     <div className={`deck ${model} ${drag ? "reordering" : ""}`}>
-      <div className="deck-face" style={{ gridTemplateColumns: `repeat(${COLS}, 1fr)` }}>
+      <div className="deck-face" style={{ gridTemplateColumns: `repeat(${COLS}, 1fr)`, ...(model === "pro" ? { background: `#${profileBg(profile)}` } : {}) }}>
         {profile.keys.map((k, i) => {
-          const empty = k.action.type === "none";
+          const empty = model === "pro" ? isEmptyKey(k) : k.action.type === "none";
           const isPressed = pressed.has(i);
           const dragging = drag?.from === i;
           return (
@@ -239,7 +244,7 @@ export function Deck({ model = "mx", profile, profiles, selected, pressed, press
               onPointerDown={(e) => { suppressClick.current = false; if (e.button === 0) start.current = { i, x: e.clientX, y: e.clientY, moved: false }; }}
               onClick={() => { if (suppressClick.current) { suppressClick.current = false; return; } onSelect(i); }}
               title={actionSummary(k.action, profiles)}>
-              {model === "pro" ? <FaceTile k={k} profiles={profiles} /> : <>
+              {model === "pro" ? <FaceTile k={k} profiles={profiles} bg={profileBg(profile)} /> : <>
                 <span className="led" />
                 <span className="key-glyph">
                   <KeyGlyph k={k} size={30} />
@@ -284,8 +289,8 @@ const STEPS: { id: StepId; title: string; optional?: boolean }[] = [
 
 /** Key inspector as a short wizard: Ação → Configurar → Aparência → Resumo. A key that is already
  * set up opens on the summary; every step can be revisited from there or from the step bar. */
-export function KeyEditor({ model = "mx", index, value, profiles, pressColor, onChange, onPreviewColor, onTest }: {
-  model?: DeckModel; index: number; value: KeyConfig; profiles: Profile[]; pressColor: string;
+export function KeyEditor({ model = "mx", index, value, profiles, pressColor, bg = "000000", onChange, onPreviewColor, onTest }: {
+  model?: DeckModel; index: number; value: KeyConfig; profiles: Profile[]; pressColor: string; bg?: string;
   onChange: (k: KeyConfig) => void; onPreviewColor: (c: string) => void; onTest: () => void;
 }) {
   const a = value.action;
@@ -312,11 +317,15 @@ export function KeyEditor({ model = "mx", index, value, profiles, pressColor, on
   return (
     <div className="inspector wizard">
       <div className="preview compact">
-        <div className={`key big ${model === "pro" ? "pro" : ""} ${empty ? "empty" : ""}`} style={{ ["--led" as string]: `#${value.color}` }}>
-          <span className="led" />
-          <span className="key-glyph"><KeyGlyph k={value} size={28} /></span>
-          <span className="key-label">{value.label || (empty ? "" : actionSummary(a, profiles))}</span>
-        </div>
+        {model === "pro" && value.bgImage ? (
+          <div className="key big pro face-preview"><FaceTile k={value} profiles={profiles} bg={bg} /></div>
+        ) : (
+          <div className={`key big ${model === "pro" ? "pro" : ""} ${empty ? "empty" : ""}`} style={{ ["--led" as string]: `#${value.color}` }}>
+            <span className="led" />
+            <span className="key-glyph"><KeyGlyph k={value} size={28} /></span>
+            <span className="key-label">{value.label || (empty ? "" : actionSummary(a, profiles))}</span>
+          </div>
+        )}
         <div className="preview-meta">Tecla {index + 1} · linha {row}, coluna {col}</div>
       </div>
 
@@ -374,10 +383,33 @@ export function KeyEditor({ model = "mx", index, value, profiles, pressColor, on
                   onChange={(e) => onChange({ ...value, label: e.target.value })} />
               </label>
             </div>
-            <div className="group-title">Ícone <small>· aparece na tela do DIV Deck Touch</small></div>
-            <div className="group pad">
-              <IconPicker value={value} onChange={(icon) => onChange({ ...value, icon })} />
-            </div>
+            {model === "pro" && (
+              <>
+                <div className="group-title">Imagem de fundo <small>· cobre a tecla toda na tela</small></div>
+                <div className="group pad">
+                  <div className="bgimg-row">
+                    {value.bgImage && <img className="bgimg-thumb" src={value.bgImage} alt="" />}
+                    <label className="btn file">
+                      <input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/heic" hidden
+                        onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) onChange({ ...value, bgImage: await imageFileToTileBg(f) }); }} />
+                      {value.bgImage ? "Trocar imagem…" : "Escolher imagem…"}
+                    </label>
+                    {value.bgImage && <button className="btn plain danger" onClick={() => { const { bgImage: _b, showLabel: _s, ...rest } = value; onChange(rest); }}>Remover</button>}
+                  </div>
+                  {value.bgImage
+                    ? <Toggle label="Mostrar o nome por cima" checked={value.showLabel !== false} onChange={(v) => onChange({ ...value, showLabel: v })} />
+                    : <p className="hint">PNG, JPG ou WebP. É recortada ao centro, no formato da tecla. Com imagem, o ícone não aparece.</p>}
+                </div>
+              </>
+            )}
+            {!(model === "pro" && value.bgImage) && (
+              <>
+                <div className="group-title">Ícone <small>· aparece na tela do DIV Deck Touch</small></div>
+                <div className="group pad">
+                  <IconPicker value={value} onChange={(icon) => onChange({ ...value, icon })} />
+                </div>
+              </>
+            )}
             <div className="group-title">{model === "pro" ? "Cor" : "Luz"}</div>
             <div className="group pad">
               <div className="swatches">
@@ -919,6 +951,75 @@ function IconPicker({ value, onChange }: { value: KeyConfig; onChange: (icon: Ke
           </label>
           <p className="hint">PNG, JPG, SVG ou WebP. É recortada ao centro, em quadrado.</p>
         </>
+      )}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ profile background (Touch / Pro)
+
+export const BG_SWATCHES = ["000000", "15161a", "1c1f26", "0b1a3a", "1f1235", "0f2a1d", "3a1414", "2b2118", "d9dbe1", "f5f5f7"];
+
+/** A wallpaper preset drawn live (preview of what the DIV Deck Pro shows). */
+export function WallpaperCanvas({ preset, width, height, animate = true }: { preset: string; width: number; height: number; animate?: boolean }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const c = ref.current; if (!c) return;
+    const g = c.getContext("2d")!;
+    const p = wallpaperById(preset);
+    const t0 = performance.now() - 20_000;   // start a bit into the loop: more interesting first frame
+    let raf = 0, last = 0;
+    const frame = (now: number) => {
+      if (now - last > 40) { last = now; drawWallpaper(g, c.width, c.height, p, (now - t0) / 1000); }
+      if (animate) raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(raf);
+  }, [preset, animate]);
+  return <canvas ref={ref} width={width} height={height} />;
+}
+
+export function ProfileBackground({ profile, onChange }: { profile: Profile; onChange: (p: Profile) => void }) {
+  const bg = profileBg(profile);
+  const wp = profile.wallpaper ?? { kind: "color" as const };
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="bgbar">
+      <span className="bgbar-title">Fundo</span>
+      <div className="swatches small">
+        {BG_SWATCHES.map((c) => (
+          <button key={c} className={`swatch ${bg === c ? "on" : ""}`} style={{ background: `#${c}` }} aria-label={`#${c}`}
+            onClick={() => onChange({ ...profile, background: c })} />
+        ))}
+        <label className="swatch custom" title="Outra cor">
+          <input type="color" value={`#${bg}`} onChange={(e) => onChange({ ...profile, background: e.target.value.slice(1) })} />
+        </label>
+      </div>
+      <button className={`btn small ${open ? "on" : ""}`} onClick={() => setOpen((o) => !o)}>
+        DIV Deck Pro: {wp.kind === "image" ? "imagem" : wp.kind === "animated" ? wallpaperById(wp.preset).name : "cor"} <span className="chev">{open ? "▴" : "▾"}</span>
+      </button>
+      {open && (
+        <div className="wallpaper-pop">
+          <p className="hint">O DIV Deck Pro (tela 4,3″) pode mostrar uma imagem ou um fundo animado atrás das teclas. No DIV Deck Touch aparece só a cor.</p>
+          <div className="wp-grid">
+            <button className={`wp ${wp.kind === "color" ? "on" : ""}`} onClick={() => onChange({ ...profile, wallpaper: { kind: "color" } })}>
+              <span className="wp-swatch" style={{ background: `#${bg}` }} /><span>Só a cor</span>
+            </button>
+            <label className={`wp ${wp.kind === "image" ? "on" : ""}`}>
+              <input type="file" accept="image/png,image/jpeg,image/webp,image/heic" hidden
+                onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) onChange({ ...profile, wallpaper: { kind: "image", image: await imageFileToWallpaper(f) } }); }} />
+              {wp.kind === "image" ? <img src={wp.image} alt="" /> : <span className="wp-swatch add">+</span>}
+              <span>{wp.kind === "image" ? "Trocar imagem…" : "Imagem…"}</span>
+            </label>
+            {WALLPAPERS.map((w) => (
+              <button key={w.id} className={`wp ${wp.kind === "animated" && wp.preset === w.id ? "on" : ""}`}
+                onClick={() => onChange({ ...profile, wallpaper: { kind: "animated", preset: w.id } })}>
+                <WallpaperCanvas preset={w.id} width={200} height={120} />
+                <span>{w.name}</span>
+              </button>
+            ))}
+          </div>
+        </div>
       )}
     </div>
   );

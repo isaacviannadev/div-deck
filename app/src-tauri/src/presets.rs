@@ -6,7 +6,7 @@ use crate::config::{Action, KeyConfig, MediaKey, Profile};
 pub const PRESETS_VERSION: u32 = 2;
 
 fn k(label: &str, color: &str, action: Action) -> KeyConfig {
-    KeyConfig { label: label.into(), color: color.into(), action, icon: None }
+    KeyConfig { label: label.into(), color: color.into(), action, icon: None, bg_image: None, show_label: None }
 }
 /// Key with an emoji picture.
 fn e(label: &str, color: &str, emoji: &str, action: Action) -> KeyConfig {
@@ -36,7 +36,7 @@ fn media(m: MediaKey) -> Action {
     Action::Media { key: m }
 }
 fn profile(id: &str, name: &str, apps: &[&str], keys: Vec<KeyConfig>) -> Profile {
-    Profile { id: id.into(), name: name.into(), apps: apps.iter().map(|s| s.to_string()).collect(), keys }
+    Profile { id: id.into(), name: name.into(), apps: apps.iter().map(|s| s.to_string()).collect(), keys, background: None, wallpaper: None }
 }
 
 /// The 5 media keys used as the bottom row of a few profiles.

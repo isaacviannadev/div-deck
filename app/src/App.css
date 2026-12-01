@@ -478,3 +478,23 @@ button.device:hover { background: var(--fill); }
 .cascade-arrow { color: var(--text-3); flex: none; }
 .cascade .deck-name { width: 100%; }
 .cascade .oled-preview { align-self: flex-start; }
+
+/* ---- profile background (Touch / Pro) ---- */
+.bgbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 14px; position: relative; }
+.bgbar-title { font-size: 12px; color: var(--text-2); font-weight: 600; }
+.swatches.small { display: flex; gap: 6px; }
+.swatches.small .swatch { width: 18px; height: 18px; }
+.bgbar .btn.small .chev { opacity: .6; margin-left: 2px; }
+.wallpaper-pop { position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); z-index: 30; width: min(560px, 92vw);
+  background: var(--pop); backdrop-filter: blur(24px) saturate(1.6); -webkit-backdrop-filter: blur(24px) saturate(1.6);
+  border-radius: 14px; padding: 14px; box-shadow: var(--shadow-pop); color: var(--text); }
+.wallpaper-pop .hint { margin: 0 0 10px; }
+.wp-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.wp { display: flex; flex-direction: column; gap: 6px; align-items: stretch; background: none; border: 0; padding: 0; color: inherit; font-size: 12px; cursor: pointer; text-align: center; }
+.wp canvas, .wp img, .wp .wp-swatch { width: 100%; aspect-ratio: 5 / 3; border-radius: 8px; display: block; object-fit: cover; box-shadow: 0 0 0 .5px var(--sep); }
+.wp .wp-swatch.add { display: grid; place-items: center; font-size: 22px; background: var(--fill); color: var(--text-2); }
+.wp.on canvas, .wp.on img, .wp.on .wp-swatch { box-shadow: 0 0 0 2px var(--accent); }
+.bgimg-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.bgimg-thumb { width: 43px; height: 45px; border-radius: 8px; object-fit: cover; }
+.key.big.face-preview { padding: 0; background: none; box-shadow: none; }
+.key.big.face-preview .face { width: 86px; height: 90px; border-radius: 15px; display: block; }

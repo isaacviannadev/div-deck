@@ -111,7 +111,7 @@ export async function drawKeyIcon(g: CanvasRenderingContext2D, k: KeyConfig, siz
 // 86 x 96 RGB565 big-endian. Same look as the tiles in the app, much nicer than the deck's own fonts.
 
 export const FACE_W = 86, FACE_H = 90;
-const FACE_VERSION = "f3";
+const FACE_VERSION = "f4";
 
 const SANS = '-apple-system, "SF Pro Text", "Segoe UI", system-ui, sans-serif';
 const SANS_D = '-apple-system, "SF Pro Display", "Segoe UI", system-ui, sans-serif';
@@ -153,12 +153,47 @@ function fitText(g: CanvasRenderingContext2D, text: string, maxW: number, sizes:
   return t.trimEnd() + "…";
 }
 
-/** Draws one tile face (also usable for previews). Returns false for an empty key. */
-export async function drawFace(g: CanvasRenderingContext2D, k: KeyConfig, profiles: Profile[], apps: AppInfo[]): Promise<boolean> {
+/** A key with nothing on it (no action, name, icon or picture): the deck shows an empty slot. */
+export function isEmptyKey(k: KeyConfig): boolean {
+  return k.action.type === "none" && !k.label.trim() && !k.bgImage && (!k.icon || k.icon.kind === "auto" || k.icon.kind === "none");
+}
+
+/** Tile whose whole background is a picture, with the name over a soft shade at the bottom. */
+async function drawImageFace(g: CanvasRenderingContext2D, k: KeyConfig, label: string): Promise<void> {
+  const W = FACE_W, H = FACE_H, R = 15;
+  const img = await loadImg(k.bgImage!);
+  const s = Math.max(W / img.naturalWidth, H / img.naturalHeight);
+  const dw = img.naturalWidth * s, dh = img.naturalHeight * s;
+  g.save();
+  g.beginPath(); g.roundRect(0.5, 0.5, W - 1, H - 1, R); g.clip();
+  g.drawImage(img, (W - dw) / 2, (H - dh) / 2, dw, dh);
+  if (label) {
+    const sh = g.createLinearGradient(0, H * 0.5, 0, H);
+    sh.addColorStop(0, "rgba(0,0,0,0)"); sh.addColorStop(1, "rgba(0,0,0,.62)");
+    g.fillStyle = sh; g.fillRect(0, H * 0.5, W, H * 0.5);
+  }
+  g.restore();
+  g.beginPath(); g.roundRect(1, 1, W - 2, H - 2, R - 0.5); g.strokeStyle = "rgba(255,255,255,.14)"; g.lineWidth = 1; g.stroke();
+  if (label) {
+    g.fillStyle = "rgba(255,255,255,.97)"; g.textAlign = "center"; g.textBaseline = "alphabetic";
+    g.shadowColor = "rgba(0,0,0,.55)"; g.shadowBlur = 3; g.shadowOffsetY = 1;
+    const t = fitText(g, label, W - 10, [11.5, 11, 10.5, 10], 600, SANS);
+    g.fillText(t, W / 2, H - 10);
+    g.shadowColor = "transparent";
+  }
+}
+
+/** Draws one tile face (also usable for previews). Returns false for an empty key.
+ *  `bg` is the profile's background colour: it fills the corners outside the rounded tile. */
+export async function drawFace(g: CanvasRenderingContext2D, k: KeyConfig, profiles: Profile[], apps: AppInfo[], bg = "000000"): Promise<boolean> {
   const W = FACE_W, H = FACE_H, R = 15;
   const a = k.action;
-  g.fillStyle = "#000"; g.fillRect(0, 0, W, H);
-  if (a.type === "none" && !k.label.trim() && (!k.icon || k.icon.kind === "auto" || k.icon.kind === "none")) return false;
+  g.fillStyle = `#${bg}`; g.fillRect(0, 0, W, H);
+  if (isEmptyKey(k)) return false;
+  if (k.bgImage) {
+    try { await drawImageFace(g, k, k.showLabel === false ? "" : faceLabel(k, profiles)); return true; }
+    catch { /* broken picture: fall back to the normal tile */ }
+  }
   const base = rgbOf(k.color);
   // body: the tile colour, a touch lighter at the top, deeper at the bottom
   const grad = g.createLinearGradient(0, 0, 0, H);
@@ -219,10 +254,10 @@ export async function drawFace(g: CanvasRenderingContext2D, k: KeyConfig, profil
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 
 /** 86 x 96 RGB565 big-endian with ordered dithering (smooth gradients on the 16-bit panel), base64. */
-async function renderFace(k: KeyConfig, profiles: Profile[], apps: AppInfo[]): Promise<string | null> {
+async function renderFace(k: KeyConfig, profiles: Profile[], apps: AppInfo[], bg: string): Promise<string | null> {
   const c = document.createElement("canvas"); c.width = FACE_W; c.height = FACE_H;
   const g = c.getContext("2d", { willReadFrequently: true })!;
-  if (!(await drawFace(g, k, profiles, apps))) return null;
+  if (!(await drawFace(g, k, profiles, apps, bg))) return null;
   const px = g.getImageData(0, 0, FACE_W, FACE_H).data;
   const out = new Uint8Array(FACE_W * FACE_H * 2);
   for (let y = 0, o = 0; y < FACE_H; y++) {
@@ -240,20 +275,24 @@ async function renderFace(k: KeyConfig, profiles: Profile[], apps: AppInfo[]): P
   return btoa(bin);
 }
 
-function faceKey(k: KeyConfig, profiles: Profile[]): string {
+function faceKey(k: KeyConfig, profiles: Profile[], bg: string): string {
   const icon = k.icon?.kind === "image" ? { kind: "image", h: hash(k.icon.data) } : k.icon ?? null;
-  return JSON.stringify([FACE_VERSION, k.color, faceLabel(k, profiles), k.action.type, k.action, icon]);
+  const pic = k.bgImage ? [hash(k.bgImage), k.showLabel !== false] : null;
+  return JSON.stringify([FACE_VERSION, k.color, faceLabel(k, profiles), k.action.type, k.action, icon, bg, pic]);
 }
+
+export const profileBg = (p: Profile) => (p.background && /^[0-9a-f]{6}$/i.test(p.background) ? p.background.toLowerCase() : "000000");
 
 /** Make sure every key of every profile has its face rendered and cached, then tell the backend which goes where. */
 export async function syncTileIcons(config: Config, apps: AppInfo[]): Promise<void> {
   const map: Record<string, (string | null)[]> = {};
-  const todo = new Map<string, KeyConfig>();
+  const todo = new Map<string, [KeyConfig, string]>();
   for (const p of config.profiles) {
+    const bg = profileBg(p);
     map[p.id] = p.keys.map((k) => {
-      if (k.action.type === "none" && !k.label.trim() && (!k.icon || k.icon.kind === "auto" || k.icon.kind === "none")) return null;
-      const h = hash(faceKey(k, config.profiles));
-      todo.set(h, k);
+      if (isEmptyKey(k)) return null;
+      const h = hash(faceKey(k, config.profiles, bg));
+      todo.set(h, [k, bg]);
       return h;
     });
   }
@@ -261,7 +300,8 @@ export async function syncTileIcons(config: Config, apps: AppInfo[]): Promise<vo
   const failed = new Set<string>();
   for (const h of missing) {
     try {
-      const data = await renderFace(todo.get(h)!, config.profiles, apps);
+      const [k, bg] = todo.get(h)!;
+      const data = await renderFace(k, config.profiles, apps, bg);
       if (data) await api.putIcon(h, data); else failed.add(h);
     } catch { failed.add(h); /* the deck draws this one itself */ }
   }
@@ -281,6 +321,25 @@ export async function imageFileToIcon(file: File): Promise<string> {
     return c.toDataURL("image/png");
   } finally { URL.revokeObjectURL(url); }
 }
+
+/** Cover-crop a picked image to w x h and return a JPEG data URL. */
+export async function imageFileToJpeg(file: File, w: number, h: number, quality = 0.88): Promise<string> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await loadImg(url);
+    const c = document.createElement("canvas"); c.width = w; c.height = h;
+    const g = c.getContext("2d")!;
+    const s = Math.max(w / img.naturalWidth, h / img.naturalHeight);
+    const dw = img.naturalWidth * s, dh = img.naturalHeight * s;
+    g.imageSmoothingQuality = "high";
+    g.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh);
+    return c.toDataURL("image/jpeg", quality);
+  } finally { URL.revokeObjectURL(url); }
+}
+/** Tile background: twice the face size, so the app preview stays sharp. */
+export const imageFileToTileBg = (f: File) => imageFileToJpeg(f, FACE_W * 2, FACE_H * 2);
+/** DIV Deck Pro wallpaper: the 800 x 480 panel. */
+export const imageFileToWallpaper = (f: File) => imageFileToJpeg(f, 800, 480, 0.85);
 
 export const EMOJI = (
   "😀 😎 🤓 🥳 🤖 👾 👋 👍 👏 🙌 🙏 💪 🧠 👀 ❤️ 🔥 ✨ ⭐ ⚡ 💡 🚀 🎯 ✅ ❌ ⚠️ 🔔 🔕 📌 📎 🔒 🔓 🔑 " +

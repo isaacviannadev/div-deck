@@ -120,11 +120,17 @@ pub struct KeyConfig {
     /// Only the UI reads it (it renders the picture); kept as-is here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<serde_json::Value>,
+    /// Touch / Pro: picture behind the whole tile (JPEG data URL, rendered by the UI into the tile face).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bg_image: Option<String>,
+    /// Touch / Pro: show the name over the picture (default true).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_label: Option<bool>,
 }
 
 impl Default for KeyConfig {
     fn default() -> Self {
-        Self { label: String::new(), color: "1c1f26".into(), action: Action::None, icon: None }
+        Self { label: String::new(), color: "1c1f26".into(), action: Action::None, icon: None, bg_image: None, show_label: None }
     }
 }
 
@@ -137,6 +143,13 @@ pub struct Profile {
     #[serde(default)]
     pub apps: Vec<String>,
     pub keys: Vec<KeyConfig>,
+    /// Touch / Pro: colour behind the tiles, "rrggbb" (default black).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<String>,
+    /// DIV Deck Pro (4.3"): wallpaper {"kind":"color"|"image"|"animated", "image"?: data URL, "preset"?: id}.
+    /// Only the UI reads it for now; kept as-is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wallpaper: Option<serde_json::Value>,
 }
 
 /// A deck the app has seen at least once. Several can be connected at the same time.
