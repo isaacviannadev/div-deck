@@ -1,10 +1,10 @@
 // Outside the main window: the menu-bar panel ("peek") and the profile heads-up ("hud").
 // Both show the 15 keys of a deck's active profile, laid out like the deck.
 import { useEffect, useState } from "react";
-import { api, isScreen, isTauri, type AppStateDto, type DeckInfo, type KeyConfig, type Profile } from "./api";
+import { api, isScreen, isTauri, profileKeyOf, type AppStateDto, type DeckInfo, type KeyConfig, type Profile } from "./api";
 import { FaceTile, KeyGlyph } from "./components";
 import { profileBg } from "./tileIcons";
-import { actionSummary } from "./ui";
+import { Icon, actionSummary } from "./ui";
 import "./App.css";
 import "./peek.css";
 
@@ -27,11 +27,13 @@ function MiniKey({ k, profiles, model, bg }: { k: KeyConfig; profiles: Profile[]
   );
 }
 
-function KeyGrid({ profile, profiles, model }: { profile: Profile; profiles: Profile[]; model: string }) {
+function KeyGrid({ profile, profiles, model, profileKey = null }: { profile: Profile; profiles: Profile[]; model: string; profileKey?: number | null }) {
   const bg = profileBg(profile);
   return (
     <div className={`mini-grid ${isScreen(model) ? "screen" : ""}`}>
-      {profile.keys.map((k, i) => <MiniKey key={i} k={k} profiles={profiles} model={model} bg={bg} />)}
+      {profile.keys.map((k, i) => i === profileKey
+        ? <div key={i} className="mini-key pk" style={{ ["--led" as string]: "#ffffff" }}><span className="mini-led" /><span className="mini-glyph"><Icon name="layers" size={18} /></span><span className="mini-label">Perfil</span></div>
+        : <MiniKey key={i} k={k} profiles={profiles} model={model} bg={bg} />)}
     </div>
   );
 }
@@ -70,7 +72,7 @@ export function Peek() {
       {deck && profile ? (
         <>
           <div className="peek-title">{profile.name}</div>
-          <KeyGrid profile={profile} profiles={config.profiles} model={deck.model} />
+          <KeyGrid profile={profile} profiles={config.profiles} model={deck.model} profileKey={profileKeyOf(deck)} />
           <div className="peek-profiles">
             {config.profiles.map((p) => (
               <button key={p.id} className={p.id === profile.id ? "on" : ""} onClick={() => api.setProfile(deck.id, p.id)}>{p.name}</button>
@@ -82,28 +84,46 @@ export function Peek() {
   );
 }
 
+type HudShow = { deck: string; profile: string; hold?: boolean; picker?: [number, string][] };
+
 export function Hud() {
   const [st] = useAppState("hud://show");
-  const [shown, setShown] = useState<{ deck: string; profile: string } | null>(null);
+  const [shown, setShown] = useState<HudShow | null>(null);
   const [visible, setVisible] = useState(false);
   useEffect(() => {
     const un = [
-      api.onEvent<{ deck: string; profile: string }>("hud://show", (p) => { setShown(p); setVisible(true); }),
+      api.onEvent<HudShow>("hud://show", (p) => { setShown(p); setVisible(true); }),
       api.onEvent("hud://hide", () => setVisible(false)),
     ];
     return () => { un.forEach((p) => p.then((f) => f())); };
   }, []);
   useEffect(() => {   // in the browser preview (no app behind it): show the first deck right away
-    if (!isTauri && st && !shown) { const d = pickDeck(st.decks); if (d) { setShown({ deck: d.id, profile: d.active }); setVisible(true); } }
+    if (!isTauri && st && !shown) {
+      const d = pickDeck(st.decks);
+      const hold = new URLSearchParams(window.location.search).has("hold");
+      if (d) { setShown({ deck: d.id, profile: d.active, hold, picker: hold ? st.config.profiles.slice(0, 14).map((p, i) => [i + 1, p.id]) : [] }); setVisible(true); }
+    }
   }, [st, shown]);
   const profile = shown && st?.config.profiles.find((p) => p.id === shown.profile);
   const deck = shown && st?.decks.find((d) => d.id === shown.deck);
-  if (!profile) return <div className="hud" />;
+  if (!profile || !st) return <div className="hud" />;
+  const pickAt = new Map((shown.picker ?? []).map(([k, id]) => [k, id]));
   return (
     <div className={`hud ${visible ? "in" : ""}`}>
       <div className="hud-title"><span>{profile.name}</span><small>{deck?.name}</small></div>
-      <KeyGrid profile={profile} profiles={st!.config.profiles} model={deck?.model ?? "mx"} />
+      <KeyGrid profile={profile} profiles={st.config.profiles} model={deck?.model ?? "mx"} profileKey={shown.hold || deck?.model === "mx" ? profileKeyOf(deck) : null} />
+      {shown.hold && pickAt.size > 0 && (
+        <>
+          <div className="hud-sub">Aperte uma tecla para trocar de perfil</div>
+          <div className="pick-grid">
+            {Array.from({ length: 15 }, (_, k) => {
+              const id = pickAt.get(k);
+              const p = id ? st.config.profiles.find((x) => x.id === id) : undefined;
+              return <div key={k} className={`pick ${p?.id === profile.id ? "on" : ""} ${!p ? "none" : ""}`}>{k === profileKeyOf(deck) ? "●" : p?.name ?? ""}</div>;
+            })}
+          </div>
+        </>
+      )}
     </div>
   );
 }
-

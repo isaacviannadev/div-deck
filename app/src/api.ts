@@ -90,7 +90,13 @@ export interface DeckSettings {
   flipped: boolean;
   /** Pro: status bar above the keys. */
   status: StatusBar;
+  /** MX: key that switches profiles (absent = top-left, 0; negative = off). */
+  profileKey?: number;
 }
+
+/** The MX's profile key, if it has one. */
+export const profileKeyOf = (d: DeckSettings | null | undefined): number | null =>
+  d && d.model === "mx" ? (d.profileKey == null ? 0 : d.profileKey >= 0 && d.profileKey < 15 ? d.profileKey : null) : null;
 
 export interface StatusBar { show: boolean; time: boolean; date: boolean; profile: boolean; }
 

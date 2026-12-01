@@ -194,8 +194,8 @@ export function FaceTile({ k, profiles, bg = "000000", glass = false }: { k: Key
   return <canvas ref={ref} className="face" width={FACE_W * 3} height={FACE_H * 3} />;
 }
 
-export function Deck({ model = "mx", profile, profiles, selected, pressed, pressColor, onSelect, onMove }: {
-  model?: DeckModel; profile: Profile; profiles: Profile[]; selected: number; pressed: Set<number>; pressColor: string;
+export function Deck({ model = "mx", profileKey = null, profile, profiles, selected, pressed, pressColor, onSelect, onMove }: {
+  model?: DeckModel; profileKey?: number | null; profile: Profile; profiles: Profile[]; selected: number; pressed: Set<number>; pressColor: string;
   onSelect: (k: number) => void; onMove?: (from: number, to: number) => void;
 }) {
   // drag to reorder (pointer events: HTML5 drag-and-drop is unreliable inside the Tauri webview)
@@ -245,7 +245,11 @@ export function Deck({ model = "mx", profile, profiles, selected, pressed, press
               onPointerDown={(e) => { suppressClick.current = false; if (e.button === 0) start.current = { i, x: e.clientX, y: e.clientY, moved: false }; }}
               onClick={() => { if (suppressClick.current) { suppressClick.current = false; return; } onSelect(i); }}
               title={actionSummary(k.action, profiles)}>
-              {isScreen(model) ? <FaceTile k={k} profiles={profiles} bg={profileBg(profile)} glass={model === "pro43"} /> : <>
+              {i === profileKey ? <>
+                <span className="led" style={{ ["--led" as string]: "#ffffff" }} />
+                <span className="key-glyph"><Icon name="layers" size={22} /></span>
+                <span className="key-label">Perfil</span>
+              </> : isScreen(model) ? <FaceTile k={k} profiles={profiles} bg={profileBg(profile)} glass={model === "pro43"} /> : <>
                 <span className="led" />
                 <span className="key-glyph">
                   <KeyGlyph k={k} size={30} />
@@ -978,6 +982,23 @@ export function WallpaperCanvas({ preset, width, height, animate = true }: { pre
     return () => cancelAnimationFrame(raf);
   }, [preset, animate]);
   return <canvas ref={ref} width={width} height={height} />;
+}
+
+/** Inspector for the MX's profile key: it does the same in every profile. */
+export function ProfileKeyInfo() {
+  return (
+    <div className="pk-info">
+      <div className="key big"><span className="led" style={{ ["--led" as string]: "#ffffff" }} /><span className="key-glyph"><Icon name="layers" size={30} /></span><span className="key-label">Perfil</span></div>
+      <h3>Tecla de perfil</h3>
+      <p>No DIV Deck MX esta tecla é igual em todos os perfis:</p>
+      <ul>
+        <li><b>Toque</b>: vai para o próximo perfil. As teclas dele aparecem por 2 s no canto da tela.</li>
+        <li><b>Segure</b>: mostra as teclas do perfil atual enquanto estiver apertada.</li>
+        <li><b>Segure e aperte outra tecla</b>: vai direto para um perfil. Na tela aparece qual tecla leva a cada um.</li>
+      </ul>
+      <p className="hint">Para usar esta posição como uma tecla normal, desligue "Tecla de perfil" no menu do deck.</p>
+    </div>
+  );
 }
 
 /** Behind the deck preview of a DIV Deck Pro: the profile's wallpaper, as the deck shows it. */

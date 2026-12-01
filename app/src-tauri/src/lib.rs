@@ -3,6 +3,7 @@ mod apps;
 mod config;
 mod logi;
 mod peek;
+mod profilekey;
 mod recorder;
 mod presets;
 mod presets_v1;
@@ -147,7 +148,7 @@ pub(crate) fn on_deck_connected(app: &AppHandle, link: &LinkInfo) {
             // an MX has no labels on its keys: switching profile behind your back makes them a guess,
             // so it starts on manual switching (the screens show what each key does: they follow the app)
             let follow_app = link.model != "mx";
-            cfg.decks.push(DeckConfig { id: link.id.clone(), name, model: link.model.clone(), profile, follow_app, flipped: false, status: Default::default() });
+            cfg.decks.push(DeckConfig { id: link.id.clone(), name, model: link.model.clone(), profile, follow_app, flipped: false, status: Default::default(), profile_key: None });
             let _ = cfg.save(&st.config_path);
         } else if let Some(d) = cfg.deck_mut(&link.id) {
             if d.model != link.model {
@@ -218,6 +219,10 @@ pub(crate) fn on_key(app: &AppHandle, deck: &str, key: u8, down: bool) {
             emit_macro(app, "idle", steps, None);
             return;
         }
+    }
+    // the MX's profile key (and the keys pressed while it is held) are handled there
+    if profilekey::on_key(app, deck, key, down) {
+        return;
     }
     if !down {
         return;
@@ -424,8 +429,11 @@ pub(crate) fn push_deck(app: &AppHandle, id: &str) {
             };
             st.decks.send(id, line);
         }
+        let pk = cfg.deck(id).and_then(|d| d.profile_key());
         for (k, key) in p.keys.iter().enumerate() {
-            st.decks.send(id, format!("L {k} {}", key.color));
+            // the MX's profile key is always white, whatever the profile has there
+            let color = if pk == Some(k as u8) { "ffffff" } else { key.color.as_str() };
+            st.decks.send(id, format!("L {k} {color}"));
             if pro {
                 let label = if key.label.is_empty() && key.action != Action::None { String::new() } else { ascii(&key.label) };
                 st.decks.send(id, format!("T {k} {}", label.trim()));
@@ -473,7 +481,7 @@ fn push_all(app: &AppHandle) {
 
 /// Show `profile` on `deck`. `manual` = chosen by the user (or a "switch profile" key): it becomes
 /// that deck's base profile.
-fn set_active(app: &AppHandle, deck: &str, profile: &str, manual: bool) {
+pub(crate) fn set_active(app: &AppHandle, deck: &str, profile: &str, manual: bool) {
     let st = app.state::<AppState>();
     let mut hud = false;
     {
@@ -501,7 +509,7 @@ fn set_active(app: &AppHandle, deck: &str, profile: &str, manual: bool) {
     push_deck(app, deck);
     emit_decks(app);
     if hud {
-        peek::show_hud(app, deck, profile);
+        peek::show_hud(app, deck, profile, false);
     }
 }
 
@@ -594,6 +602,7 @@ fn update_deck(app: AppHandle, st: tauri::State<AppState>, deck: DeckConfig) -> 
         d.follow_app = deck.follow_app;
         d.flipped = deck.flipped;
         d.status = deck.status.clone();
+        d.profile_key = deck.profile_key;
         cfg.save(&st.config_path).map_err(|e| e.to_string())?;
     }
     if refollow {

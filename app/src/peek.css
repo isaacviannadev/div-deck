@@ -31,3 +31,10 @@ html.peek-view, html.peek-view body, html.peek-view #root { background: transpar
 .hud-title span { font-size: 15px; font-weight: 600; }
 .hud-title small { font-size: 11px; color: rgba(255, 255, 255, .55); }
 .hud .mini-key { height: 42px; }
+.mini-key.pk { background: #2a2c33; }
+.hud-sub { font-size: 11px; color: rgba(255, 255, 255, .6); margin: 10px 0 5px; }
+.pick-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+.pick { height: 24px; border-radius: 5px; background: rgba(255, 255, 255, .1); font-size: 10px; display: flex; align-items: center;
+  justify-content: center; padding: 0 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #e8e8ea; }
+.pick.on { background: var(--accent); color: #fff; }
+.pick.none { background: rgba(255, 255, 255, .03); }

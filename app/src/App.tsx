@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, checkForUpdate, isScreen, isTauri, isWindows, lockedApps, presetOwner, type UpdateInfo, type AppStateDto, type Config, type DeckInfo, type KeyConfig, type Profile } from "./api";
-import { AppPicker, Deck, KeyEditor, ProfileBackground } from "./components";
+import { api, checkForUpdate, isScreen, profileKeyOf, isTauri, isWindows, lockedApps, presetOwner, type UpdateInfo, type AppStateDto, type Config, type DeckInfo, type KeyConfig, type Profile } from "./api";
+import { AppPicker, Deck, KeyEditor, ProfileBackground, ProfileKeyInfo } from "./components";
 import { DeckCascader } from "./deckpicker";
 import { AppIcon, Icon, Toggle, appName, useApps } from "./ui";
 import { profileBg, syncTileIcons } from "./tileIcons";
@@ -434,7 +434,7 @@ function Main({ initial }: { initial: AppStateDto }) {
         )}
 
         <div className="stage" data-tauri-drag-region>
-          <Deck model={deck?.model ?? "mx"} profile={profile} profiles={config.profiles} selected={selected} pressed={pressed} pressColor={config.pressColor} onSelect={setSelected}
+          <Deck model={deck?.model ?? "mx"} profileKey={profileKeyOf(deck)} profile={profile} profiles={config.profiles} selected={selected} pressed={pressed} pressColor={config.pressColor} onSelect={setSelected}
             onMove={(from, to) => {
               updateProfile((p) => {
                 const keys = [...p.keys];
@@ -456,11 +456,11 @@ function Main({ initial }: { initial: AppStateDto }) {
       {/* ------------------------------------------------ inspector */}
       <aside className="panel">
         <div className="panel-top" data-tauri-drag-region />
-        <KeyEditor key={`${profile.id}-${selected}`} model={deck?.model ?? "mx"} index={selected} value={profile.keys[selected]} profiles={config.profiles}
+        {profileKeyOf(deck) === selected ? <ProfileKeyInfo /> : <KeyEditor key={`${profile.id}-${selected}`} model={deck?.model ?? "mx"} index={selected} value={profile.keys[selected]} profiles={config.profiles}
           pressColor={config.pressColor} bg={profileBg(profile)}
           onChange={updateKey}
           onPreviewColor={(c) => deck && api.previewLed(deck.id, selected, c)}
-          onTest={() => api.testAction(profile.keys[selected].action)} />
+          onTest={() => api.testAction(profile.keys[selected].action)} />}
       </aside>
     </div>
   );

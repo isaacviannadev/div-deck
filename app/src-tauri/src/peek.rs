@@ -16,6 +16,7 @@ const PEEK_W: f64 = 380.0;
 const PEEK_H: f64 = 400.0;
 const HUD_W: f64 = 300.0;
 const HUD_H: f64 = 210.0;
+const HUD_H_HOLD: f64 = 330.0;
 
 pub fn create_windows(app: &AppHandle) -> tauri::Result<()> {
     WebviewWindowBuilder::new(app, "peek", WebviewUrl::App("index.html?view=peek".into()))
@@ -95,41 +96,62 @@ pub fn on_tray_event(app: &AppHandle, ev: TrayIconEvent) {
 static HUD_GEN: AtomicU64 = AtomicU64::new(0);
 
 /// Show the heads-up for `deck` now showing `profile`, then hide it again.
-pub fn show_hud(app: &AppHandle, deck: &str, profile: &str) {
-    // the main window already shows it
-    if app.get_webview_window("main").is_some_and(|w| w.is_focused().unwrap_or(false) && w.is_visible().unwrap_or(false)) {
+/// `hold`: the MX's profile key is held: the heads-up stays (with the key -> profile map) until
+/// hide_hud(); otherwise it hides by itself after ~2 s.
+pub fn show_hud(app: &AppHandle, deck: &str, profile: &str, hold: bool) {
+    // the main window already shows it (a held profile key still gets its map)
+    if !hold && app.get_webview_window("main").is_some_and(|w| w.is_focused().unwrap_or(false) && w.is_visible().unwrap_or(false)) {
         return;
     }
     let Some(w) = app.get_webview_window("hud") else { return };
+    let h = if hold { HUD_H_HOLD } else { HUD_H };
+    let _ = w.set_size(tauri::LogicalSize::new(HUD_W, h));
     // on the screen you're working on (where the pointer is), else the main one
-    place_hud(&w);
-    let _ = w.emit("hud://show", serde_json::json!({ "deck": deck, "profile": profile }));
+    place_hud(&w, h);
+    let picker: Vec<_> = if hold { crate::profilekey::picker(app, deck) } else { vec![] };
+    let _ = w.emit("hud://show", serde_json::json!({ "deck": deck, "profile": profile, "hold": hold, "picker": picker }));
     let _ = w.show();
     let turn = HUD_GEN.fetch_add(1, Ordering::SeqCst) + 1;
-    let app = app.clone();
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(2300));
-        if HUD_GEN.load(Ordering::SeqCst) == turn {
-            if let Some(w) = app.get_webview_window("hud") {
-                let _ = w.emit("hud://hide", ());
-                std::thread::sleep(Duration::from_millis(220)); // let it fade out
-                if HUD_GEN.load(Ordering::SeqCst) == turn {
-                    let _ = w.hide();
-                }
+    if !hold {
+        let app = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(2300));
+            hide_after(&app, turn);
+        });
+    }
+}
+
+pub fn hide_hud(app: &AppHandle) {
+    let turn = HUD_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    hide_after(app, turn);
+}
+
+fn hide_after(app: &AppHandle, turn: u64) {
+    if HUD_GEN.load(Ordering::SeqCst) != turn {
+        return;
+    }
+    if let Some(w) = app.get_webview_window("hud") {
+        let _ = w.emit("hud://hide", ());
+        let (app, w) = (app.clone(), w.clone());
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(220)); // let it fade out
+            if HUD_GEN.load(Ordering::SeqCst) == turn {
+                let _ = w.hide();
             }
-        }
-    });
+            let _ = app;
+        });
+    }
 }
 
 /// Bottom-right of the monitor under the pointer. macOS works in points (monitor origins come as
 /// points x that monitor's scale, so with mixed displays physical pixels don't add up); Windows in pixels.
-fn place_hud(w: &tauri::WebviewWindow) {
+fn place_hud(w: &tauri::WebviewWindow, hud_h: f64) {
     #[cfg(target_os = "macos")]
     let cursor = cursor_points();
     #[cfg(not(target_os = "macos"))]
     let cursor = w.cursor_position().ok().map(|c| (c.x, c.y));
     let Some((x, y, mw, mh, k)) = cursor.and_then(|c| monitor_at(w, c)).or_else(|| monitor_at(w, (f64::NAN, f64::NAN))) else { return };
-    let (hw, hh, margin) = (HUD_W * k, HUD_H * k, 24.0 * k);
+    let (hw, hh, margin) = (HUD_W * k, hud_h * k, 24.0 * k);
     let (px, py) = (x + mw - hw - margin, y + mh - hh - margin);
     #[cfg(target_os = "macos")]
     let _ = w.set_position(tauri::LogicalPosition::new(px, py));

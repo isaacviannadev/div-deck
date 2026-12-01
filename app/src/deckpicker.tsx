@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { isScreen, modelName, type DeckInfo, type Profile, type StatusBar } from "./api";
+import { isScreen, modelName, profileKeyOf, type DeckInfo, type Profile, type StatusBar } from "./api";
 import { OledPreview } from "./components";
 import { Icon, Toggle } from "./ui";
 
@@ -106,6 +106,10 @@ export function DeckCascader({ decks, deck, profiles, onSelect, onChange, onForg
                 <small className="deck-meta">{modelName(deck.model)}{deck.firmware ? ` · firmware ${deck.firmware}` : ""}{deck.port ? "" : ""}</small>
                 <Toggle label="Segue o app em foco" checked={deck.followApp} onChange={(v) => onChange({ followApp: v })} />
                 {isScreen(deck.model) && <Toggle label="Tela invertida (180°)" checked={deck.flipped} onChange={(v) => onChange({ flipped: v })} />}
+                {deck.model === "mx" && <>
+                  <Toggle label="Tecla de perfil (canto superior esquerdo)" checked={profileKeyOf(deck) != null} onChange={(v) => onChange({ profileKey: v ? 0 : -1 })} />
+                  <small className="deck-meta">Toque: próximo perfil. Segure: mostra as teclas na tela. Segure e aperte outra tecla: vai para aquele perfil.</small>
+                </>}
                 <button className={`cascade-row sub ${level === 3 ? "on" : ""}`} onClick={() => setLevel(3)}>
                   <span className="device-text"><strong>{statusName}</strong><small>{statusSum}</small></span>
                   <Icon name="next" size={10} className="cascade-arrow" />

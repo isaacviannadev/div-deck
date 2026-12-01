@@ -171,6 +171,24 @@ pub struct DeckConfig {
     /// Pro only: the status bar above the keys.
     #[serde(default)]
     pub status: StatusBar,
+    /// MX only: the key that switches profiles (tap: next profile; hold: shows the keys; hold +
+    /// another key: that profile). None = the default (top-left, 0); a negative value = off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_key: Option<i8>,
+}
+
+impl DeckConfig {
+    /// The MX's profile key, if it has one.
+    pub fn profile_key(&self) -> Option<u8> {
+        if self.model != "mx" {
+            return None;
+        }
+        match self.profile_key {
+            None => Some(0),
+            Some(k) if (0..15).contains(&k) => Some(k as u8),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
