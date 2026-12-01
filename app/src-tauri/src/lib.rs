@@ -148,7 +148,11 @@ pub(crate) fn prefetch_faces(app: &AppHandle, id: &str) {
     }
     let mut seen = std::collections::HashSet::new();
     let map = st.icon_map.lock().unwrap().clone();
-    for hashes in map.values() {
+    // the profile on screen first, then the others
+    let active = st.active.lock().unwrap().get(id).cloned().unwrap_or_default();
+    let mut order: Vec<_> = map.iter().collect();
+    order.sort_by_key(|(p, _)| *p != &active);
+    for (_, hashes) in order {
         for h in hashes.iter().flatten() {
             if seen.insert(h.clone()) && st.tile_icons.join(h).exists() {
                 st.decks.send(id, format!("IP {h}"));
@@ -392,6 +396,11 @@ pub(crate) fn face_lines(app: &AppHandle, hash: &str) -> Option<Vec<String>> {
     use base64::Engine;
     let st = app.state::<AppState>();
     if !hash.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return None;
+    }
+    // a face asked for earlier but no longer on any profile (e.g. a background colour that was only
+    // tried) is skipped: otherwise every colour tried queues 15 transfers the deck has to work through
+    if !st.icon_map.lock().unwrap().values().any(|v| v.iter().flatten().any(|h| h == hash)) {
         return None;
     }
     let bytes = std::fs::read(st.tile_icons.join(hash)).ok()?;

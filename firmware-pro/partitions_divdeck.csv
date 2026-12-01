@@ -1,6 +1,7 @@
-# DIV Deck Pro: one app (flashed over USB, no OTA) and a big LittleFS for the tile faces
+# DIV Deck Touch: one app (flashed over USB, no OTA; the firmware is ~0.5 MB) and a big LittleFS
+# for the tile faces (~180 faces of 86 x 90).
 # Name,   Type, SubType,  Offset,   Size
 nvs,      data, nvs,      0x9000,   0x5000
-factory,  app,  factory,  0x10000,  0x180000
-spiffs,   data, spiffs,   0x190000, 0x260000
+factory,  app,  factory,  0x10000,  0x100000
+spiffs,   data, spiffs,   0x110000, 0x2E0000
 coredump, data, coredump, 0x3F0000, 0x10000

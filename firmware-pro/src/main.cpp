@@ -170,42 +170,155 @@ static void saveSettings() {
 }
 
 // ---------------------------------------------------------------- icons (flash cache by hash)
+// The list of cached faces lives in RAM (built once at boot), so checking or making room for a
+// face never walks the flash. Full cache: the face used longest ago goes first, never one on screen.
+// Background prefetch ("IP") only fills free room or replaces faces the app no longer offers:
+// it can't push out faces that profiles still use, so switching profiles never waits for a transfer.
 static String iconPath(const char *hash) { return String("/i/") + hash; }
 
-static bool loadIcon(uint8_t k) {   // just checks the face file is there and complete
-  haveFace[k] = false;
-  if (!tiles[k].icon[0] || !fsOk) return false;
-  File f = LittleFS.open(iconPath(tiles[k].icon), "r");
-  if (!f) return false;
-  haveFace[k] = f.size() == ICON_BYTES;
-  f.close();
+struct CacheEntry { char hash[12]; uint32_t used; };
+static const int CACHE_MAX = 240;
+static CacheEntry cache[CACHE_MAX];
+static int cacheCount = 0, cacheCap = 0;
+static uint32_t useClock = 1, offerMark = 0;   // offerMark: faces not used/offered since the app's HELLO are stale
+static int wantsOut = 0;                        // prefetch faces asked for and not received yet
+
+static int cacheFind(const char *h) {
+  if (!h || !h[0]) return -1;
+  for (int i = 0; i < cacheCount; i++) if (!strcmp(cache[i].hash, h)) return i;
+  return -1;
+}
+static void cacheTouch(const char *h) { int i = cacheFind(h); if (i >= 0) cache[i].used = ++useClock; }
+static bool onScreen(const char *h) { for (uint8_t k = 0; k < KEYS; k++) if (!strcmp(tiles[k].icon, h)) return true; return false; }
+static void cacheDrop(int i) {
+  LittleFS.remove(iconPath(cache[i].hash));
+  cache[i] = cache[--cacheCount];
+}
+// Free one slot. needed = the face is on screen now (may push out any face not on screen);
+// otherwise only stale ones (not used or offered since the app connected) may go.
+static bool cacheEvict(bool needed) {
+  int pick = -1;
+  for (int i = 0; i < cacheCount; i++) {
+    if (onScreen(cache[i].hash)) continue;
+    if (!needed && cache[i].used > offerMark) continue;
+    if (pick < 0 || cache[i].used < cache[pick].used) pick = i;
+  }
+  if (pick < 0) return false;
+  cacheDrop(pick);
+  return true;
+}
+
+static void cacheInit() {
+  cacheCount = 0;
+  // every face takes 4 blocks of 4 KB. LittleFS needs real slack for its directory records and
+  // copy-on-write: run it close to full and every write turns slow (and can fail), so keep ~12% free.
+  size_t blocks = (ICON_BYTES + 4095) / 4096, total = LittleFS.totalBytes() / 4096;
+  cacheCap = min<int>(CACHE_MAX, (total - total / 8) / blocks);
+  File dir = LittleFS.open("/i");
+  if (!dir) return;
+  for (File f = dir.openNextFile(); f; f = dir.openNextFile()) {
+    String n = f.name();
+    bool ok = f.size() == ICON_BYTES && n.length() < sizeof cache[0].hash && cacheCount < CACHE_MAX;
+    time_t t = f.getLastWrite();
+    f.close();
+    if (!ok) { LittleFS.remove(String("/i/") + n); continue; }   // partial file (or far too many)
+    strlcpy(cache[cacheCount].hash, n.c_str(), sizeof cache[0].hash);
+    cache[cacheCount].used = (uint32_t)t;   // turned into a 1..n order below
+    cacheCount++;
+  }
+  dir.close();
+  // oldest write = least recently used
+  for (int i = 1; i < cacheCount; i++)
+    for (int j = i; j > 0 && cache[j].used < cache[j - 1].used; j--) { CacheEntry x = cache[j]; cache[j] = cache[j - 1]; cache[j - 1] = x; }
+  while (cacheCount > cacheCap) {   // more than fits with slack (older firmware filled it up): drop the oldest
+    LittleFS.remove(iconPath(cache[0].hash));
+    memmove(cache, cache + 1, (--cacheCount) * sizeof cache[0]);
+  }
+  for (int i = 0; i < cacheCount; i++) cache[i].used = ++useClock;
+}
+
+// Store a received face. Returns false if there was no room it was allowed to make.
+static bool cacheStore(const char *h, const uint8_t *data) {
+  if (!fsOk) return false;
+  int i = cacheFind(h);
+  if (i < 0) {
+    bool needed = onScreen(h);
+    while (cacheCount >= cacheCap) if (!cacheEvict(needed)) return false;
+  }
+  for (int attempt = 0; attempt < 2; attempt++) {
+    File f = LittleFS.open(iconPath(h), "w");
+    size_t n = f ? f.write(data, ICON_BYTES) : 0;
+    if (f) f.close();
+    if (n == ICON_BYTES) {
+      if (i < 0) { strlcpy(cache[cacheCount].hash, h, sizeof cache[0].hash); i = cacheCount++; }
+      cache[i].used = ++useClock;
+      return true;
+    }
+    LittleFS.remove(iconPath(h));   // flash fuller than counted: make one more slot and retry
+    if (i >= 0) { cache[i] = cache[--cacheCount]; i = -1; }
+    if (cacheCount > 0) cacheCap = min(cacheCap, cacheCount);
+    if (!cacheEvict(onScreen(h))) return false;
+  }
+  return false;
+}
+
+static bool loadIcon(uint8_t k) {
+  haveFace[k] = fsOk && cacheFind(tiles[k].icon) >= 0;
+  if (haveFace[k]) cacheTouch(tiles[k].icon);
   return haveFace[k];
 }
 
-static bool drawFace(uint8_t k, int x, int y) {
-  File f = LittleFS.open(iconPath(tiles[k].icon), "r");
-  if (!f) return false;
-  bool ok = f.read((uint8_t *)faceBuf, ICON_BYTES) == ICON_BYTES;
-  f.close();
-  if (ok) tft.pushImage(x, y, FACE_W, FACE_H, (const lgfx::swap565_t *)faceBuf);
-  return ok;
+// Faces drawn recently also stay in PSRAM, so switching between the usual profiles doesn't
+// read 15 files from flash every time.
+struct RamFace { char hash[12]; uint32_t used; uint8_t *px; };
+static const int RAM_MAX = 96;
+static RamFace ramFaces[RAM_MAX];
+static int ramCount = 0, ramCap = 0;
+static uint32_t ramClock = 0;
+
+static void ramInit() {
+  if (!psramFound()) return;
+  long room = (long)ESP.getFreePsram() - 512 * 1024;   // leave some for everything else
+  ramCap = constrain(room / (long)ICON_BYTES, 0L, (long)RAM_MAX);
+}
+static uint8_t *ramGet(const char *h) {
+  for (int i = 0; i < ramCount; i++) if (!strcmp(ramFaces[i].hash, h)) { ramFaces[i].used = ++ramClock; return ramFaces[i].px; }
+  return nullptr;
+}
+static void ramPut(const char *h, const uint8_t *px) {
+  if (!ramCap || !h[0]) return;
+  uint8_t *dst = ramGet(h);
+  if (!dst) {
+    int i;
+    if (ramCount < ramCap) {
+      dst = (uint8_t *)ps_malloc(ICON_BYTES);
+      if (!dst) { ramCap = ramCount; if (!ramCount) return; }
+    }
+    if (dst) i = ramCount++;
+    else {   // full: reuse the least recently drawn
+      i = 0;
+      for (int j = 1; j < ramCount; j++) if (ramFaces[j].used < ramFaces[i].used) i = j;
+      dst = ramFaces[i].px;
+    }
+    strlcpy(ramFaces[i].hash, h, sizeof ramFaces[i].hash);
+    ramFaces[i].px = dst; ramFaces[i].used = ++ramClock;
+  }
+  memcpy(dst, px, ICON_BYTES);
 }
 
-static void dropOldIcons() {   // keep the flash from filling up: oldest files go first
-  if (!fsOk) return;
-  while (LittleFS.totalBytes() - LittleFS.usedBytes() < ICON_BYTES * 3) {
-    File dir = LittleFS.open("/i");
-    String oldest; time_t t0 = 0;
-    for (File f = dir.openNextFile(); f; f = dir.openNextFile()) {
-      String n = String("/i/") + f.name();
-      bool inUse = false;
-      for (uint8_t k = 0; k < KEYS; k++) if (n == iconPath(tiles[k].icon)) inUse = true;
-      if (!inUse && (oldest.isEmpty() || f.getLastWrite() < t0)) { oldest = n; t0 = f.getLastWrite(); }
-      f.close();
-    }
-    dir.close();
-    if (oldest.isEmpty() || !LittleFS.remove(oldest)) break;
+static bool drawFace(uint8_t k, int x, int y) {
+  const uint8_t *px = ramGet(tiles[k].icon);
+  if (!px) {
+    File f = LittleFS.open(iconPath(tiles[k].icon), "r");
+    if (!f) return false;
+    bool ok = f.read((uint8_t *)faceBuf, ICON_BYTES) == ICON_BYTES;
+    f.close();
+    if (!ok) return false;
+    ramPut(tiles[k].icon, (const uint8_t *)faceBuf);
+    px = (const uint8_t *)faceBuf;
   }
+  tft.pushImage(x, y, FACE_W, FACE_H, (const lgfx::swap565_t *)px);
+  return true;
 }
 
 // ---------------------------------------------------------------- drawing
@@ -488,7 +601,10 @@ static void pollTouch() {
 
 // ---------------------------------------------------------------- serial protocol
 static void hello() {
-  Serial.printf("HELLO DIVDECK %s KEYS=%u MODEL=PRO ID=%012llx\n", DIVDECK_VERSION, KEYS, ESP.getEfuseMac());
+  // RST: why the chip last restarted (1 power-on, 3 software, 4 crash, 6/7 watchdog, 9 brownout);
+  // FACES: cached / room. Diagnostics only, the app ignores them.
+  Serial.printf("HELLO DIVDECK %s KEYS=%u MODEL=PRO ID=%012llx RST=%d FACES=%d/%d RAM=%d/%d\n", DIVDECK_VERSION, KEYS,
+                ESP.getEfuseMac(), (int)esp_reset_reason(), cacheCount, cacheCap, ramCount, ramCap);
 }
 
 static bool parseHex(const char *s, uint32_t &out) {
@@ -517,6 +633,7 @@ static void handleLine(char *line) {
     Serial.println("PONG");
   } else if (!strcmp(cmd, "HELLO")) {
     lastPing = millis(); hostSeen = true;
+    offerMark = useClock; wantsOut = 0;   // the app offers again every face it still uses ("IP"); the rest is stale
     hello();
   } else if (!strcmp(cmd, "L")) {
     int k = keyArg(rest);
@@ -559,14 +676,16 @@ static void handleLine(char *line) {
     if (strcmp(tiles[k].icon, h)) {
       strlcpy(tiles[k].icon, h, sizeof tiles[k].icon);
       tileDirty[k] = true;
-      loadIcon(k);
-      if (h[0] && !haveFace[k]) { Serial.printf("NEED %s\n", h); return; }
-    } else if (h[0] && !haveFace[k] && !loadIcon(k)) {
-      Serial.printf("NEED %s\n", h); return;
     }
+    if (!loadIcon(k) && h[0]) { Serial.printf("NEED %s\n", h); return; }
     Serial.println("OK");
   } else if (!strcmp(cmd, "IP") && rest) {          // prefetch offer: ask for it only if we don't have it
-    if (fsOk && strlen(rest) < sizeof stageHash && !LittleFS.exists(iconPath(rest))) Serial.printf("WANT %s\n", rest);
+    if (!fsOk || strlen(rest) >= sizeof stageHash) return;
+    int i = cacheFind(rest);
+    if (i >= 0) { cache[i].used = ++useClock; return; }   // still wanted: not stale
+    int room = cacheCap - cacheCount - wantsOut;   // free slots + stale faces, minus the ones already asked for
+    for (int j = 0; room <= 0 && j < cacheCount; j++) if (cache[j].used <= offerMark && !onScreen(cache[j].hash)) room++;
+    if (room > 0) { wantsOut++; Serial.printf("WANT %s\n", rest); }
   } else if (!strcmp(cmd, "IB") && rest) {          // face chunk -> RAM (no flash writes per chunk)
     char *sp = strchr(rest, ' ');
     if (!sp) return;
@@ -590,11 +709,10 @@ static void handleLine(char *line) {
       tft.pushImage(x + (tileW() - FACE_W) / 2, y + (tileH() - FACE_H) / 2, FACE_W, FACE_H, (const lgfx::swap565_t *)stage);
     }
     tft.endWrite();
-    if (fsOk) {
-      dropOldIcons();
-      File f = LittleFS.open(iconPath(rest), "w");
-      if (f) { f.write(stage, ICON_BYTES); f.close(); }
-    }
+    if (wantsOut > 0 && !onScreen(rest)) wantsOut--;
+    if (onScreen(rest)) ramPut(rest, stage);
+    bool kept = cacheStore(rest, stage);
+    if (!kept) for (uint8_t k = 0; k < KEYS; k++) if (!strcmp(tiles[k].icon, rest)) haveFace[k] = false;   // shown, but not kept
     stageHash[0] = '\0'; stageLen = 0;
     Serial.printf("SAVED %s\n", rest);
   } else if (!strcmp(cmd, "N")) {
@@ -641,7 +759,8 @@ void setup() {
   neopixelWrite(PIN_RGB, 0, 0, 12);
   loadSettings();
   fsOk = LittleFS.begin(true);
-  if (fsOk) LittleFS.mkdir("/i");
+  if (fsOk) { LittleFS.mkdir("/i"); cacheInit(); }
+  ramInit();
   for (uint8_t k = 0; k < KEYS; k++) loadIcon(k);
   tft.init();
   tft.setRotation(rotation);

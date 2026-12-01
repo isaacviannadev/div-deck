@@ -979,6 +979,10 @@ export function WallpaperCanvas({ preset, width, height, animate = true }: { pre
   return <canvas ref={ref} width={width} height={height} />;
 }
 
+/** Wallpapers need the DIV Deck Pro 4.3 firmware, which isn't out yet: until then the picker stays
+ *  hidden (a Touch only shows the background colour, so offering animations there just confuses). */
+const WALLPAPERS_READY = false;
+
 export function ProfileBackground({ profile, onChange }: { profile: Profile; onChange: (p: Profile) => void }) {
   const bg = profileBg(profile);
   const wp = profile.wallpaper ?? { kind: "color" as const };
@@ -1004,10 +1008,10 @@ export function ProfileBackground({ profile, onChange }: { profile: Profile; onC
           <input type="color" value={`#${bg}`} onChange={(e) => onChange({ ...profile, background: e.target.value.slice(1) })} />
         </label>
       </div>
-      <button className={`btn small ${open ? "on" : ""}`} onClick={() => setOpen((o) => !o)}>
+      {WALLPAPERS_READY && <button className={`btn small ${open ? "on" : ""}`} onClick={() => setOpen((o) => !o)}>
         DIV Deck Pro: {wp.kind === "image" ? "imagem" : wp.kind === "animated" ? wallpaperById(wp.preset).name : "cor"} <span className="chev">{open ? "▴" : "▾"}</span>
-      </button>
-      {open && (
+      </button>}
+      {WALLPAPERS_READY && open && (
         <div className="wallpaper-pop">
           <p className="hint"><b>Só para o DIV Deck Pro</b> (tela 4,3″, em breve): imagem ou fundo animado atrás das teclas. O DIV Deck Touch mostra apenas a cor escolhida ao lado.</p>
           <div className="wp-grid">

@@ -238,7 +238,8 @@ fn session(app: &AppHandle, decks: &Decks, mut port: Box<dyn SerialPort>, info: 
             wrote = true;
         }
         // tile faces the deck asked for: one at a time, the next only after it says SAVED
-        if busy.as_ref().is_some_and(|(_, t)| t.elapsed() > Duration::from_secs(3)) {
+        // (a deck that never answers is given 8 s: sending the next face sooner overruns its buffer)
+        if busy.as_ref().is_some_and(|(_, t)| t.elapsed() > Duration::from_secs(8)) {
             busy = None;
         }
         if busy.is_none() {
