@@ -13,7 +13,7 @@ use tauri::{
 };
 
 const PEEK_W: f64 = 380.0;
-const PEEK_H: f64 = 330.0;
+const PEEK_H: f64 = 400.0;
 const HUD_W: f64 = 300.0;
 const HUD_H: f64 = 210.0;
 
@@ -58,21 +58,35 @@ pub fn on_tray_event(app: &AppHandle, ev: TrayIconEvent) {
         let _ = w.hide();
         return;
     }
-    let scale = w.scale_factor().unwrap_or(1.0);
-    let pos = rect.position.to_physical::<f64>(scale);
-    let size = rect.size.to_physical::<f64>(scale);
-    let (pw, ph) = (PEEK_W * scale, PEEK_H * scale);
-    let mut x = pos.x + size.width / 2.0 - pw / 2.0;
-    let mut y = pos.y + size.height + 6.0 * scale;
-    if let Ok(Some(m)) = w.current_monitor().or_else(|_| w.primary_monitor()) {
-        let (mx, my) = (m.position().x as f64, m.position().y as f64);
-        let (mw, mh) = (m.size().width as f64, m.size().height as f64);
-        if pos.y > my + mh / 2.0 {
-            y = pos.y - ph - 6.0 * scale; // taskbar at the bottom (Windows)
-        }
-        x = x.clamp(mx + 8.0, mx + mw - pw - 8.0);
+    #[cfg(target_os = "macos")]
+    {
+        // in points, from the pointer (it is on the icon): with mixed displays the tray's physical
+        // rectangle can't be mapped back to a screen reliably
+        let _ = &rect;
+        let Some((cx, cy)) = cursor_points() else { return };
+        let Some((mx, my, mw, _mh, _)) = monitor_at(&w, (cx, cy)) else { return };   // below the menu bar
+        let x = (cx - PEEK_W / 2.0).clamp(mx + 8.0, mx + mw - PEEK_W - 8.0);
+        let y = my + 4.0;
+        let _ = w.set_position(tauri::LogicalPosition::new(x, y));
     }
-    let _ = w.set_position(PhysicalPosition::new(x, y));
+    #[cfg(not(target_os = "macos"))]
+    {
+        let scale = w.scale_factor().unwrap_or(1.0);
+        let pos = rect.position.to_physical::<f64>(scale);
+        let size = rect.size.to_physical::<f64>(scale);
+        let (pw, ph) = (PEEK_W * scale, PEEK_H * scale);
+        let mut x = pos.x + size.width / 2.0 - pw / 2.0;
+        let mut y = pos.y + size.height + 6.0 * scale;
+        if let Ok(Some(m)) = w.current_monitor().or_else(|_| w.primary_monitor()) {
+            let (mx, my) = (m.position().x as f64, m.position().y as f64);
+            let (mw, mh) = (m.size().width as f64, m.size().height as f64);
+            if pos.y > my + mh / 2.0 {
+                y = pos.y - ph - 6.0 * scale; // taskbar at the bottom
+            }
+            x = x.clamp(mx + 8.0, mx + mw - pw - 8.0);
+        }
+        let _ = w.set_position(PhysicalPosition::new(x, y));
+    }
     let _ = w.emit("peek://open", ());
     let _ = w.show();
     let _ = w.set_focus();
@@ -87,13 +101,8 @@ pub fn show_hud(app: &AppHandle, deck: &str, profile: &str) {
         return;
     }
     let Some(w) = app.get_webview_window("hud") else { return };
-    let scale = w.scale_factor().unwrap_or(1.0);
-    if let Ok(Some(m)) = w.primary_monitor() {
-        let (mx, my) = (m.position().x as f64, m.position().y as f64);
-        let (mw, mh) = (m.size().width as f64, m.size().height as f64);
-        let margin = 24.0 * scale;
-        let _ = w.set_position(PhysicalPosition::new(mx + mw - HUD_W * scale - margin, my + mh - HUD_H * scale - margin - 48.0 * scale));
-    }
+    // on the screen you're working on (where the pointer is), else the main one
+    place_hud(&w);
     let _ = w.emit("hud://show", serde_json::json!({ "deck": deck, "profile": profile }));
     let _ = w.show();
     let turn = HUD_GEN.fetch_add(1, Ordering::SeqCst) + 1;
@@ -110,6 +119,53 @@ pub fn show_hud(app: &AppHandle, deck: &str, profile: &str) {
             }
         }
     });
+}
+
+/// Bottom-right of the monitor under the pointer. macOS works in points (monitor origins come as
+/// points x that monitor's scale, so with mixed displays physical pixels don't add up); Windows in pixels.
+fn place_hud(w: &tauri::WebviewWindow) {
+    #[cfg(target_os = "macos")]
+    let cursor = cursor_points();
+    #[cfg(not(target_os = "macos"))]
+    let cursor = w.cursor_position().ok().map(|c| (c.x, c.y));
+    let Some((x, y, mw, mh, k)) = cursor.and_then(|c| monitor_at(w, c)).or_else(|| monitor_at(w, (f64::NAN, f64::NAN))) else { return };
+    let (hw, hh, margin) = (HUD_W * k, HUD_H * k, 24.0 * k);
+    let (px, py) = (x + mw - hw - margin, y + mh - hh - margin);
+    #[cfg(target_os = "macos")]
+    let _ = w.set_position(tauri::LogicalPosition::new(px, py));
+    #[cfg(not(target_os = "macos"))]
+    let _ = w.set_position(PhysicalPosition::new(px, py));
+}
+
+/// The monitor containing point `p` (the first one if none does), as (x, y, w, h, k) in the
+/// platform's window space: points on macOS (monitor origins come as points x that monitor's
+/// scale, so physical pixels don't add up across mixed displays), pixels elsewhere; k = units per point.
+fn monitor_at(w: &tauri::WebviewWindow, p: (f64, f64)) -> Option<(f64, f64, f64, f64, f64)> {
+    let space = |m: &tauri::Monitor| if cfg!(target_os = "macos") { m.scale_factor() } else { 1.0 };
+    let bounds = |m: &tauri::Monitor| {
+        let s = space(m);
+        (m.position().x as f64 / s, m.position().y as f64 / s, m.size().width as f64 / s, m.size().height as f64 / s)
+    };
+    // the usable part: without the menu bar, the Dock or the taskbar
+    let work = |m: &tauri::Monitor| {
+        let (s, a) = (space(m), m.work_area());
+        (a.position.x as f64 / s, a.position.y as f64 / s, a.size.width as f64 / s, a.size.height as f64 / s, m.scale_factor() / s)
+    };
+    let monitors = w.available_monitors().ok()?;
+    monitors
+        .iter()
+        .find(|m| { let (x, y, mw, mh) = bounds(m); p.0 >= x && p.0 < x + mw && p.1 >= y && p.1 < y + mh })
+        .map(work)
+        .or_else(|| w.primary_monitor().ok().flatten().map(|m| work(&m)))
+}
+
+#[cfg(target_os = "macos")]
+fn cursor_points() -> Option<(f64, f64)> {
+    use core_graphics::event::CGEvent;
+    use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
+    let src = CGEventSource::new(CGEventSourceStateID::CombinedSessionState).ok()?;
+    let p = CGEvent::new(src).ok()?.location();
+    Some((p.x, p.y))
 }
 
 /// Menu-bar title: the profile on the first connected deck (an MX first: its keys have no labels).

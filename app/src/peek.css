@@ -10,7 +10,7 @@ html.peek-view, html.peek-view body, html.peek-view #root { background: transpar
 .peek-decks button.on, .peek-profiles button.on { background: var(--accent); color: #fff; }
 .peek-open { background: transparent; color: var(--accent); }
 .peek-title { font-size: 15px; font-weight: 600; }
-.peek-profiles { display: flex; flex-wrap: wrap; gap: 4px; padding-top: 8px; border-top: .5px solid var(--sep); overflow: hidden; max-height: 58px; }
+.peek-profiles { margin-top: auto; display: flex; flex-wrap: wrap; gap: 4px; padding-top: 8px; border-top: .5px solid var(--sep); overflow: hidden; max-height: 56px; }
 .peek-empty { color: var(--text-2); margin: 24px 0; text-align: center; }
 
 .mini-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }

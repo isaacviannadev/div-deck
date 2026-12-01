@@ -494,6 +494,7 @@ fn set_active(app: &AppHandle, deck: &str, profile: &str, manual: bool) {
         }
         if let Some(link) = st.decks.info(deck) {
             let prev = st.active.lock().unwrap().insert(deck.to_string(), profile.to_string());
+            // only the MX: its keys carry no labels (the Touch and the Pro show them on screen)
             hud = link.model == "mx" && prev.as_deref() != Some(profile);
         }
     }
