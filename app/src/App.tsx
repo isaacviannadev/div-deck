@@ -278,7 +278,7 @@ function Main({ initial }: { initial: AppStateDto }) {
     if (!deck) return;
     const next = { ...deck, ...patch };
     setDecks((ds) => ds.map((d) => (d.id === deck.id ? next : d)));
-    api.updateDeck({ id: next.id, name: next.name, model: next.model, profile: next.profile, followApp: next.followApp, flipped: next.flipped, status: next.status });
+    api.updateDeck({ id: next.id, name: next.name, model: next.model, profile: next.profile, followApp: next.followApp, flipped: next.flipped, status: next.status, profileKey: next.profileKey });
   };
   const addProfile = () => {
     const p: Profile = { id: uid(), name: `Perfil ${config.profiles.length + 1}`, apps: [], keys: Array.from({ length: 15 }, () => ({ label: "", color: "1c1f26", action: { type: "none" } })) };
