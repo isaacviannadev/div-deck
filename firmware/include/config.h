@@ -11,7 +11,12 @@ constexpr uint8_t COLS = 5;
 constexpr uint8_t KEYS = ROWS * COLS;
 
 // Rows are driven LOW one at a time (outputs). Header R0/R1/R2.
-constexpr uint8_t ROW_PINS[ROWS] = {25, 26, 27};
+// The middle row is on GPIO 26; a board whose GPIO 26 path is broken can rewire it to a free pin
+// (e.g. 23) and build with -D ROW1_PIN=23 (env "mx_row23").
+#ifndef ROW1_PIN
+#define ROW1_PIN 26
+#endif
+constexpr uint8_t ROW_PINS[ROWS] = {25, ROW1_PIN, 27};
 // Columns are read with internal pull-ups (inputs). Header C0..C4.
 // All five are full GPIOs with pull-ups on the classic ESP32 (no input-only pins 34-39).
 constexpr uint8_t COL_PINS[COLS] = {32, 33, 13, 14, 4};

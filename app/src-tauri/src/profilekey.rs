@@ -42,6 +42,9 @@ pub fn on_key(app: &AppHandle, deck: &str, key: u8, down: bool) -> bool {
     let pk = st.config.lock().unwrap().deck(deck).and_then(|d| d.profile_key());
     let Some(pk) = pk else { return false };
     let holding = with_held(|h| h.contains_key(deck));
+    if key == pk || holding {
+        crate::log(format!("key {key} {} (profile key {pk}, held {holding})", if down { "down" } else { "up" }));
+    }
 
     if key == pk {
         if down {
@@ -73,7 +76,9 @@ pub fn on_key(app: &AppHandle, deck: &str, key: u8, down: bool) -> bool {
     if holding {
         if down {
             with_held(|h| if let Some(x) = h.get_mut(deck) { x.used = true });
-            if let Some((_, id)) = picker(app, deck).into_iter().find(|(k, _)| *k == key) {
+            let pick = picker(app, deck).into_iter().find(|(k, _)| *k == key);
+            crate::log(format!("profile key held + key {key} -> {:?}", pick.as_ref().map(|p| &p.1)));
+            if let Some((_, id)) = pick {
                 crate::set_active(app, deck, &id, true);
                 show_hold(app, deck);
             }

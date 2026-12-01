@@ -4,6 +4,7 @@ mod config;
 mod logi;
 mod peek;
 mod profilekey;
+mod rest;
 mod recorder;
 mod presets;
 mod presets_v1;
@@ -140,6 +141,16 @@ pub(crate) fn on_deck_connected(app: &AppHandle, link: &LinkInfo) {
     let st = app.state::<AppState>();
     {
         let mut cfg = st.config.lock().unwrap();
+        // an MX on old firmware was known by its port ("port-cu-usbserial-0001"); with firmware
+        // 1.2+ it reports its chip id: keep the deck it was (name, settings), under the new id
+        let port_id = format!("port-{}", link.port.rsplit('/').next().unwrap_or(&link.port).replace(['.', ' '], "-"));
+        if link.id != port_id && cfg.deck(&port_id).is_some_and(|d| d.model == link.model) {
+            cfg.decks.retain(|d| d.id != link.id); // the copy made on the first connection with the new firmware
+            if let Some(d) = cfg.deck_mut(&port_id) {
+                d.id = link.id.clone();
+            }
+            let _ = cfg.save(&st.config_path);
+        }
         if cfg.deck(&link.id).is_none() {
             let base = model_name(&link.model);
             let same = cfg.decks.iter().filter(|d| d.name.starts_with(base)).count();
@@ -402,6 +413,9 @@ pub(crate) fn push_deck(app: &AppHandle, id: &str) {
     // Pro status bar / MX OLED pod (MX firmware 1.2+; older firmware just answers ERR)
     let sb = cfg.deck(id).map(|d| d.status.clone()).unwrap_or_default();
     st.decks.send(id, format!("H {}", sb.mask()));
+    if link.model == "mx" {
+        st.decks.send(id, rest::line()); // MX 1.2.5+; older firmware answers ERR
+    }
     st.decks.send(id, format!("C {}", local_now()));
     if let Some(p) = active.as_deref().and_then(|a| cfg.profile(a)) {
         if pro {
@@ -1038,6 +1052,7 @@ pub fn run() {
 
             serial::spawn(app.handle().clone(), decks.clone());
             spawn_front_app_watcher(app.handle().clone());
+            rest::spawn(app.handle().clone());
             // keep the Pro status-bar / MX OLED clock right (the decks count on their own in between)
             std::thread::spawn(move || loop {
                 std::thread::sleep(std::time::Duration::from_secs(300));

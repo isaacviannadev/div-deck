@@ -21,6 +21,7 @@
 //     N <name>                                    active profile name - OLED
 //     H <mask>                                    OLED: bit0 on, bit1 time, bit2 date, bit3 profile (saved)
 //     G <mode>                                    light slit: 0 off, 1 rainbow (default), 2 breathe in the press colour (saved)
+//     Z <0|1>                                     1: the computer is locked or unused - the keys show the wave; 0: the profile again
 //
 // Optional 0.96" SSD1306 OLED (I2C 0x3C/0x3D on OLED_SDA/OLED_SCL, v1.4 pod). It is mounted upside
 // down in the pod, so the image is rotated 180 deg. Without the OLED everything else works as before.
@@ -58,6 +59,8 @@ static uint32_t lastPing = 0;
 static bool hostSeen = false;        // got a HELLO/PING since boot
 // No app: the keys show a "waiting" wave instead of the profile, the OLED asks to open the app.
 static bool noHost() { return !hostSeen || (int32_t)(millis() - lastPing) > (int32_t)HOST_TIMEOUT_MS; }
+static bool resting = false;          // "Z 1" from the app: computer locked or unused -> the wave
+static bool showWave() { return noHost() || resting; }
 static bool ledsDirty = true;
 static char rxBuf[96];
 
@@ -141,7 +144,7 @@ static uint32_t scale(uint32_t c, uint8_t f) {
 
 static void renderLeds() {
   // no app: a slow diagonal wave in the DIV cyan, the profile colours come back with the app
-  bool waiting = noHost();
+  bool waiting = showWave();
   float t = (millis() % 3600) / 3600.0f * 2 * PI;
   for (uint8_t k = 0; k < KEYS; k++) {
     uint32_t c;
@@ -291,6 +294,10 @@ static void handleLine(char *line) {
     uint8_t m = min(atoi(a), 2);
     if (m != glowMode) { glowMode = m; saveSettings(); }
     Serial.println("OK");
+  } else if (!strcmp(cmd, "Z") && a) {          // 1: computer locked or unused (keys show the wave), 0: back
+    bool r = atoi(a) != 0;
+    if (r != resting) { resting = r; ledsDirty = true; }
+    Serial.println("OK");
   } else if (!strcmp(cmd, "S")) {
     saveSettings(); Serial.println("OK");
   } else {
@@ -354,7 +361,7 @@ void loop() {
   pollSerial();
   if (now - lastScan >= 1) { lastScan = now; scanMatrix(); }
   static bool wasWaiting = true;
-  bool waiting = noHost();
+  bool waiting = showWave();
   if (waiting != wasWaiting) { wasWaiting = waiting; ledsDirty = true; }
   if (ledsDirty || (waiting && now - lastFrame >= 20)) {
     lastFrame = now; ledsDirty = false;
