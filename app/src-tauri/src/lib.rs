@@ -97,6 +97,19 @@ fn emit_decks(app: &AppHandle) {
     let _ = app.emit("deck://decks", deck_list(app));
 }
 
+/// Decks with a screen: the DIV Deck Touch ("pro", 4") and the DIV Deck Pro ("pro43", 4.3").
+pub(crate) fn is_screen(model: &str) -> bool {
+    model == "pro" || model == "pro43"
+}
+
+pub(crate) fn model_name(model: &str) -> &'static str {
+    match model {
+        "pro" => "DIV Deck Touch",
+        "pro43" => "DIV Deck Pro",
+        _ => "DIV Deck MX",
+    }
+}
+
 /// Profile a deck should show right now: the one linked to the app in focus (if it follows the
 /// focus), otherwise its own base profile.
 fn wanted_profile(cfg: &Config, deck: &DeckConfig, front: &Option<(String, String)>) -> String {
@@ -117,7 +130,7 @@ pub(crate) fn on_deck_connected(app: &AppHandle, link: &LinkInfo) {
     {
         let mut cfg = st.config.lock().unwrap();
         if cfg.deck(&link.id).is_none() {
-            let base = if link.model == "pro" { "DIV Deck Touch" } else { "DIV Deck MX" };
+            let base = model_name(&link.model);
             let same = cfg.decks.iter().filter(|d| d.name.starts_with(base)).count();
             let name = if same == 0 { base.to_string() } else { format!("{base} {}", same + 1) };
             let profile = cfg.base_profile.clone();
@@ -143,7 +156,8 @@ pub(crate) fn on_deck_connected(app: &AppHandle, link: &LinkInfo) {
 /// switching profiles never waits for a transfer.
 pub(crate) fn prefetch_faces(app: &AppHandle, id: &str) {
     let st = app.state::<AppState>();
-    if st.decks.info(id).map(|l| l.model != "pro").unwrap_or(true) {
+    let Some(model) = st.decks.info(id).map(|l| l.model) else { return };
+    if !is_screen(&model) {
         return;
     }
     let mut seen = std::collections::HashSet::new();
@@ -151,7 +165,10 @@ pub(crate) fn prefetch_faces(app: &AppHandle, id: &str) {
     // the profile on screen first, then the others
     let active = st.active.lock().unwrap().get(id).cloned().unwrap_or_default();
     let mut order: Vec<_> = map.iter().collect();
-    order.sort_by_key(|(p, _)| *p != &active);
+    // a Touch takes the small faces ("<profile>"), a Pro the big ones ("<profile>#L")
+    let big = model == "pro43";
+    order.retain(|(p, _)| if big { p.ends_with("#L") } else { !p.contains('#') });
+    order.sort_by_key(|(p, _)| p.trim_end_matches("#L") != active);
     for (_, hashes) in order {
         for h in hashes.iter().flatten() {
             if seen.insert(h.clone()) && st.tile_icons.join(h).exists() {
@@ -356,7 +373,8 @@ pub(crate) fn push_deck(app: &AppHandle, id: &str) {
     let Some(link) = st.decks.info(id) else { return };
     let cfg = st.config.lock().unwrap();
     let active = st.active.lock().unwrap().get(id).cloned();
-    let pro = link.model == "pro";
+    let pro = is_screen(&link.model);
+    let big = link.model == "pro43";
     st.decks.send(id, format!("B {}", cfg.brightness));
     st.decks.send(id, format!("P {}", cfg.press_color));
     if pro {
@@ -373,13 +391,34 @@ pub(crate) fn push_deck(app: &AppHandle, id: &str) {
             let bg = p.background.as_deref().filter(|b| b.len() == 6 && b.chars().all(|c| c.is_ascii_hexdigit())).unwrap_or("000000");
             st.decks.send(id, format!("K {bg}"));
         }
+        if big {
+            // the DIV Deck Pro's background: colour, picture (sent like a face, by hash) or animation
+            let wp = p.wallpaper.as_ref();
+            let kind = wp.and_then(|w| w.get("kind")).and_then(|k| k.as_str()).unwrap_or("color");
+            let line = match kind {
+                "animated" => {
+                    let preset = wp.and_then(|w| w.get("preset")).and_then(|v| v.as_str()).unwrap_or("ondas");
+                    format!("W a {}", ascii(preset).trim())
+                }
+                "image" => {
+                    let h = st.icon_map.lock().unwrap().get(&format!("{}#W", p.id)).and_then(|v| v.first().cloned().flatten());
+                    match h.filter(|h| st.tile_icons.join(h).exists()) {
+                        Some(h) => format!("W i {h}"),
+                        None => "W c".to_string(),
+                    }
+                }
+                _ => "W c".to_string(),
+            };
+            st.decks.send(id, line);
+        }
         for (k, key) in p.keys.iter().enumerate() {
             st.decks.send(id, format!("L {k} {}", key.color));
             if pro {
                 let label = if key.label.is_empty() && key.action != Action::None { String::new() } else { ascii(&key.label) };
                 st.decks.send(id, format!("T {k} {}", label.trim()));
                 st.decks.send(id, format!("G {k} {}", pro_glyph(&key.action, &cfg)));
-                let hash = st.icon_map.lock().unwrap().get(&p.id).and_then(|v| v.get(k).cloned().flatten());
+                let map_key = if big { format!("{}#L", p.id) } else { p.id.clone() };
+                let hash = st.icon_map.lock().unwrap().get(&map_key).and_then(|v| v.get(k).cloned().flatten());
                 let hash = hash.filter(|h| st.tile_icons.join(h).exists());
                 st.decks.send(id, format!("IH {k} {}", hash.as_deref().unwrap_or("-")));
             }
@@ -531,7 +570,7 @@ fn update_deck(app: AppHandle, st: tauri::State<AppState>, deck: DeckConfig) -> 
         refollow = d.follow_app != deck.follow_app;
         d.name = deck.name.trim().chars().take(32).collect();
         if d.name.is_empty() {
-            d.name = if d.model == "pro" { "DIV Deck Touch".into() } else { "DIV Deck MX".into() };
+            d.name = model_name(&d.model).into();
         }
         d.follow_app = deck.follow_app;
         d.flipped = deck.flipped;
@@ -665,7 +704,7 @@ fn test_action(st: tauri::State<AppState>, action: Action) {
 fn preview_led(st: tauri::State<AppState>, deck: String, key: u8, color: String) {
     if key < 15 && color.len() == 6 && color.chars().all(|c| c.is_ascii_hexdigit()) {
         st.decks.send(&deck, format!("L {key} {color}"));
-        if st.decks.info(&deck).is_some_and(|l| l.model == "pro") {
+        if st.decks.info(&deck).is_some_and(|l| is_screen(&l.model)) {
             st.decks.send(&deck, "R");
         }
     }
@@ -696,7 +735,9 @@ fn put_icon(st: tauri::State<AppState>, hash: String, data: String) -> Result<()
         return Err("hash inválido".into());
     }
     let bytes = base64::engine::general_purpose::STANDARD.decode(data).map_err(|e| e.to_string())?;
-    if bytes.len() != 86 * 90 * 2 {
+    // a Touch face (86 x 90), a Pro face (133 x 140), or a Pro wallpaper picture (JPEG)
+    let jpeg = bytes.len() <= 300 * 1024 && bytes.starts_with(&[0xFF, 0xD8]);
+    if bytes.len() != 86 * 90 * 2 && bytes.len() != 133 * 140 * 2 && !jpeg {
         return Err("tamanho inválido".into());
     }
     std::fs::create_dir_all(&st.tile_icons).map_err(|e| e.to_string())?;

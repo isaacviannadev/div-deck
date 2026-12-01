@@ -158,7 +158,7 @@ pub struct Profile {
 pub struct DeckConfig {
     pub id: String,
     pub name: String,
-    /// "mx" (mechanical keys + LEDs) or "pro" (4" touchscreen)
+    /// "mx" (mechanical keys + LEDs), "pro" (DIV Deck Touch, 4") or "pro43" (DIV Deck Pro, 4.3")
     pub model: String,
     /// Profile this deck shows when no app-linked profile applies.
     pub profile: String,
@@ -256,7 +256,7 @@ impl Config {
                 d.name = format!("DIV Deck Touch{rest}");
             }
         }
-        for d in self.decks.iter_mut().filter(|d| d.model != "pro") {
+        for d in self.decks.iter_mut().filter(|d| d.model == "mx" || d.model.is_empty()) {
             if d.name == "DIV Deck" {
                 d.name = "DIV Deck MX".into();
             } else if let Some(n) = d.name.strip_prefix("DIV Deck ").filter(|n| n.parse::<u32>().is_ok()) {

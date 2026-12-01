@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { modelName, type DeckInfo, type Profile, type StatusBar } from "./api";
+import { isScreen, modelName, type DeckInfo, type Profile, type StatusBar } from "./api";
 import { OledPreview } from "./components";
 import { Icon, Toggle } from "./ui";
 
@@ -13,7 +13,7 @@ export const fwOlder = (v: string, than: string) => {
 };
 
 const deckSub = (d: DeckInfo, profiles: Profile[]) =>
-  d.connected ? `${d.model === "pro" ? "Touch" : "MX"} · ${profiles.find((p) => p.id === d.active)?.name ?? ""}` : "Desligado";
+  d.connected ? `${d.model === "pro" ? "Touch" : d.model === "pro43" ? "Pro" : "MX"} · ${profiles.find((p) => p.id === d.active)?.name ?? ""}` : "Desligado";
 
 /** Device picker as a cascader (Miller columns): decks → the deck's settings → its status bar / OLED.
  * The trigger shows the whole path, so with several decks it stays clear which one is being edited. */
@@ -56,7 +56,7 @@ export function DeckCascader({ decks, deck, profiles, onSelect, onChange, onForg
     );
   }
   const status = deck?.status ?? DEFAULT_STATUS;
-  const statusName = deck?.model === "pro" ? "Barra de estado" : "Tela OLED";
+  const statusName = isScreen(deck?.model) ? "Barra de estado" : "Tela OLED";
   const statusSum = !status.show ? "Desligada" : ([["time", "Hora"], ["date", "Data"], ["profile", "Perfil"]] as const)
     .filter(([k]) => status[k]).map(([, l]) => l).join(" · ") || "Vazia";
   const setStatus = (p: Partial<StatusBar>) => onChange({ status: { ...status, ...p } });
@@ -65,7 +65,7 @@ export function DeckCascader({ decks, deck, profiles, onSelect, onChange, onForg
     <div className="cascade" ref={box}>
       <button className={`device cascade-trigger ${deck?.connected ? "ok" : ""} ${open ? "open" : ""}`}
         onClick={() => { setOpen(!open); setLevel(deck ? 2 : 1); }} aria-haspopup="menu" aria-expanded={open}>
-        <span className="device-icon"><Icon name={deck?.model === "pro" ? "screen" : "keys"} size={15} /></span>
+        <span className="device-icon"><Icon name={isScreen(deck?.model) ? "screen" : "keys"} size={15} /></span>
         <span className="device-text">
           <strong>{deck?.name ?? "Escolher deck"}</strong>
           <small>{deck ? deckSub(deck, profiles) : `${decks.length} dispositivos`}</small>
@@ -83,7 +83,7 @@ export function DeckCascader({ decks, deck, profiles, onSelect, onChange, onForg
             {decks.map((d) => (
               <button key={d.id} className={`cascade-row ${d.id === deck?.id ? "on" : ""} ${d.connected ? "ok" : ""}`}
                 onClick={() => { onSelect(d); setLevel(2); }}>
-                <span className="device-icon"><Icon name={d.model === "pro" ? "screen" : "keys"} size={14} /></span>
+                <span className="device-icon"><Icon name={isScreen(d.model) ? "screen" : "keys"} size={14} /></span>
                 <span className="device-text"><strong>{d.name}</strong><small>{deckSub(d, profiles)}</small></span>
                 <span className="device-dot" />
                 <Icon name="next" size={10} className="cascade-arrow" />
@@ -105,7 +105,7 @@ export function DeckCascader({ decks, deck, profiles, onSelect, onChange, onForg
                   onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} />
                 <small className="deck-meta">{modelName(deck.model)}{deck.firmware ? ` · firmware ${deck.firmware}` : ""}{deck.port ? "" : ""}</small>
                 <Toggle label="Segue o app em foco" checked={deck.followApp} onChange={(v) => onChange({ followApp: v })} />
-                {deck.model === "pro" && <Toggle label="Tela invertida (180°)" checked={deck.flipped} onChange={(v) => onChange({ flipped: v })} />}
+                {isScreen(deck.model) && <Toggle label="Tela invertida (180°)" checked={deck.flipped} onChange={(v) => onChange({ flipped: v })} />}
                 <button className={`cascade-row sub ${level === 3 ? "on" : ""}`} onClick={() => setLevel(3)}>
                   <span className="device-text"><strong>{statusName}</strong><small>{statusSum}</small></span>
                   <Icon name="next" size={10} className="cascade-arrow" />
@@ -144,7 +144,7 @@ export function DeckCascader({ decks, deck, profiles, onSelect, onChange, onForg
                     )}
                   </>
                 )}
-                {deck.model === "pro" && <small className="deck-meta">Aparece no topo da tela, por cima das teclas.</small>}
+                {isScreen(deck.model) && <small className="deck-meta">Aparece no topo da tela, por cima das teclas.</small>}
               </div>
             </div>
           )}

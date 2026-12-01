@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, checkForUpdate, isTauri, isWindows, lockedApps, presetOwner, type UpdateInfo, type AppStateDto, type Config, type DeckInfo, type KeyConfig, type Profile } from "./api";
+import { api, checkForUpdate, isScreen, isTauri, isWindows, lockedApps, presetOwner, type UpdateInfo, type AppStateDto, type Config, type DeckInfo, type KeyConfig, type Profile } from "./api";
 import { AppPicker, Deck, KeyEditor, ProfileBackground } from "./components";
 import { DeckCascader } from "./deckpicker";
 import { AppIcon, Icon, Toggle, appName, useApps } from "./ui";
@@ -24,13 +24,14 @@ function Main({ initial }: { initial: AppStateDto }) {
   const [config, setConfig] = useState<Config>(initial.config);
   /** Last config written to disk / the deck. Profile edits stay local until "Salvar". */
   const [saved, setSaved] = useState<Config>(initial.config);
-  // Pro tiles: render and cache the pictures of the saved profiles (the backend streams them to the deck)
+  const [decks, setDecks] = useState<DeckInfo[]>(initial.decks);
+  const proConnected = decks.some((d) => d.model === "pro43");
+  // Touch / Pro tiles: render and cache the pictures of the saved profiles (the backend streams them to the deck)
   useEffect(() => {
     if (apps.length === 0 && !isWindows) return; // wait for the app list (app icons)
-    const t = setTimeout(() => { syncTileIcons(saved, apps).catch(() => {}); }, 400);
+    const t = setTimeout(() => { syncTileIcons(saved, apps, proConnected).catch(() => {}); }, 400);
     return () => clearTimeout(t);
-  }, [saved, apps]);
-  const [decks, setDecks] = useState<DeckInfo[]>(initial.decks);
+  }, [saved, apps, proConnected]);
   /** Deck being configured (LED previews, "Gravar no deck", profile choice go to it). */
   const [deckId, setDeckId] = useState<string | null>(initial.decks[0]?.id ?? null);
   const deck = decks.find((d) => d.id === deckId) ?? decks[0] ?? null;
@@ -363,7 +364,7 @@ function Main({ initial }: { initial: AppStateDto }) {
           <Toggle label="Trocar pelo app em foco" checked={config.autoSwitch} onChange={(v) => setConfig((c) => ({ ...c, autoSwitch: v }))} />
           <Toggle label="Abrir ao iniciar sessão" checked={autostart} onChange={(v) => api.autostart(v).then(setAutostart)} />
           <button className="btn wide" disabled={!deck?.connected} onClick={() => { if (deck) { api.saveToDevice(deck.id); toast.success(`Gravado em ${deck.name}`, { description: "As teclas aparecem mesmo sem o app aberto." }); } }}>
-            {deck?.model === "pro" ? "Gravar teclas no deck" : "Gravar cores no deck"}
+            {isScreen(deck?.model) ? "Gravar teclas no deck" : "Gravar cores no deck"}
           </button>
         </div>
       </aside>
@@ -442,10 +443,10 @@ function Main({ initial }: { initial: AppStateDto }) {
               }, `move-${profile.id}-${from}-${to}`);
               setSelected(to);
             }} />
-          {deck?.model === "pro" && <ProfileBackground profile={profile} onChange={(p) => updateProfile(() => p, `bg-${profile.id}`)} />}
+          {isScreen(deck?.model) && <ProfileBackground profile={profile} wallpapers={deck?.model === "pro43"} onChange={(p) => updateProfile(() => p, `bg-${profile.id}`)} />}
           <p className="deck-hint">
             {deck && decks.length > 1 ? `${deck.name} · ` : ""}
-            Clique numa tecla para editar, ou {deck?.model === "pro" ? "toque-a na tela" : "aperte-a no deck"}. Arraste para trocar de lugar.
+            Clique numa tecla para editar, ou {isScreen(deck?.model) ? "toque-a na tela" : "aperte-a no deck"}. Arraste para trocar de lugar.
           </p>
         </div>
         <Toaster />

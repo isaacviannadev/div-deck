@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { COLS, api, isWindows, type Action, type AppInfo, type DeckModel, type KeyConfig, type KeyIcon, type LogiDevice, type MacroState, type Profile } from "./api";
+import { COLS, api, isScreen, isWindows, type Action, type AppInfo, type DeckModel, type KeyConfig, type KeyIcon, type LogiDevice, type MacroState, type Profile } from "./api";
 import { EMOJI, FACE_H, FACE_W, brands, drawFace, drawKeyIcon, imageFileToIcon, imageFileToTileBg, imageFileToWallpaper, isEmptyKey, profileBg } from "./tileIcons";
 import { WALLPAPERS, drawWallpaper, wallpaperById } from "./wallpapers";
 import { confirmDialog, toast } from "./feedback";
@@ -167,10 +167,10 @@ function KeyGlyph({ k, size }: { k: KeyConfig; size: number }) {
 }
 
 /** A Pro tile drawn by the same code that renders the picture sent to the deck: what you see is what it shows. */
-function FaceTile({ k, profiles, bg = "000000" }: { k: KeyConfig; profiles: Profile[]; bg?: string }) {
+function FaceTile({ k, profiles, bg = "000000", glass = false }: { k: KeyConfig; profiles: Profile[]; bg?: string; glass?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const apps = useApps();
-  const sig = JSON.stringify([k, profiles.map((p) => [p.id, p.name]), apps.length, bg]);
+  const sig = JSON.stringify([k, profiles.map((p) => [p.id, p.name]), apps.length, bg, glass]);
   useEffect(() => {
     const c = ref.current; if (!c) return;
     let alive = true;
@@ -184,7 +184,7 @@ function FaceTile({ k, profiles, bg = "000000" }: { k: KeyConfig; profiles: Prof
       if (ok) out.drawImage(off, 0, 0);
       else {   // empty slot: a shade off the background, like the deck draws it
         const n = parseInt(bg, 16), light = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) > 165;
-        out.fillStyle = `color-mix(in srgb, #${bg} 91%, ${light ? "#000" : "#fff"})`;
+        out.fillStyle = glass ? (light ? "rgba(0,0,0,.13)" : "rgba(255,255,255,.13)") : `color-mix(in srgb, #${bg} 91%, ${light ? "#000" : "#fff"})`;
         out.beginPath(); out.roundRect(0, 0, c.width, c.height, 15 * S); out.fill();
       }
     }).catch(() => {});
@@ -231,10 +231,11 @@ export function Deck({ model = "mx", profile, profiles, selected, pressed, press
     return () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up); };
   }, [onMove]);
   return (
-    <div className={`deck ${model} ${drag ? "reordering" : ""}`}>
-      <div className="deck-face" style={{ gridTemplateColumns: `repeat(${COLS}, 1fr)`, ...(model === "pro" ? { background: `#${profileBg(profile)}` } : {}) }}>
+    <div className={`deck ${isScreen(model) ? "pro" : model} ${model} ${drag ? "reordering" : ""}`}>
+      <div className="deck-face" style={{ gridTemplateColumns: `repeat(${COLS}, 1fr)`, ...(isScreen(model) ? { background: `#${profileBg(profile)}` } : {}) }}>
+        {model === "pro43" && <DeckWall profile={profile} />}
         {profile.keys.map((k, i) => {
-          const empty = model === "pro" ? isEmptyKey(k) : k.action.type === "none";
+          const empty = isScreen(model) ? isEmptyKey(k) : k.action.type === "none";
           const isPressed = pressed.has(i);
           const dragging = drag?.from === i;
           return (
@@ -244,7 +245,7 @@ export function Deck({ model = "mx", profile, profiles, selected, pressed, press
               onPointerDown={(e) => { suppressClick.current = false; if (e.button === 0) start.current = { i, x: e.clientX, y: e.clientY, moved: false }; }}
               onClick={() => { if (suppressClick.current) { suppressClick.current = false; return; } onSelect(i); }}
               title={actionSummary(k.action, profiles)}>
-              {model === "pro" ? <FaceTile k={k} profiles={profiles} bg={profileBg(profile)} /> : <>
+              {isScreen(model) ? <FaceTile k={k} profiles={profiles} bg={profileBg(profile)} glass={model === "pro43"} /> : <>
                 <span className="led" />
                 <span className="key-glyph">
                   <KeyGlyph k={k} size={30} />
@@ -317,10 +318,10 @@ export function KeyEditor({ model = "mx", index, value, profiles, pressColor, bg
   return (
     <div className="inspector wizard">
       <div className="preview compact">
-        {model === "pro" && value.bgImage ? (
+        {isScreen(model) && value.bgImage ? (
           <div className="key big pro face-preview"><FaceTile k={value} profiles={profiles} bg={bg} /></div>
         ) : (
-          <div className={`key big ${model === "pro" ? "pro" : ""} ${empty ? "empty" : ""}`} style={{ ["--led" as string]: `#${value.color}` }}>
+          <div className={`key big ${isScreen(model) ? "pro" : ""} ${empty ? "empty" : ""}`} style={{ ["--led" as string]: `#${value.color}` }}>
             <span className="led" />
             <span className="key-glyph"><KeyGlyph k={value} size={28} /></span>
             <span className="key-label">{value.label || (empty ? "" : actionSummary(a, profiles))}</span>
@@ -375,7 +376,7 @@ export function KeyEditor({ model = "mx", index, value, profiles, pressColor, bg
 
         {step === "look" && (
           <>
-            <p className="step-lead">Como a tecla aparece {model === "pro" ? "na tela" : "no deck"} <small>(opcional)</small></p>
+            <p className="step-lead">Como a tecla aparece {isScreen(model) ? "na tela" : "no deck"} <small>(opcional)</small></p>
             <div className="group">
               <label className="row">
                 <span>Nome</span>
@@ -383,7 +384,7 @@ export function KeyEditor({ model = "mx", index, value, profiles, pressColor, bg
                   onChange={(e) => onChange({ ...value, label: e.target.value })} />
               </label>
             </div>
-            {model === "pro" && (
+            {isScreen(model) && (
               <>
                 <div className="group-title">Imagem de fundo <small>· cobre a tecla toda na tela</small></div>
                 <div className="group pad">
@@ -402,7 +403,7 @@ export function KeyEditor({ model = "mx", index, value, profiles, pressColor, bg
                 </div>
               </>
             )}
-            {!(model === "pro" && value.bgImage) && (
+            {!(isScreen(model) && value.bgImage) && (
               <>
                 <div className="group-title">Ícone <small>· aparece na tela do DIV Deck Touch</small></div>
                 <div className="group pad">
@@ -410,7 +411,7 @@ export function KeyEditor({ model = "mx", index, value, profiles, pressColor, bg
                 </div>
               </>
             )}
-            <div className="group-title">{model === "pro" ? "Cor" : "Luz"}</div>
+            <div className="group-title">{isScreen(model) ? "Cor" : "Luz"}</div>
             <div className="group pad">
               <div className="swatches">
                 {SWATCHES.map((c) => (
@@ -423,7 +424,7 @@ export function KeyEditor({ model = "mx", index, value, profiles, pressColor, bg
                     onChange={(e) => onChange({ ...value, color: e.target.value.slice(1) })} />
                 </label>
               </div>
-              <div className="led-meta"><span>#{value.color}</span><span>{model === "pro" ? "Ao tocar" : "Ao apertar"} <i style={{ background: `#${pressColor}` }} /> #{pressColor}</span></div>
+              <div className="led-meta"><span>#{value.color}</span><span>{isScreen(model) ? "Ao tocar" : "Ao apertar"} <i style={{ background: `#${pressColor}` }} /> #{pressColor}</span></div>
             </div>
           </>
         )}
@@ -444,7 +445,7 @@ export function KeyEditor({ model = "mx", index, value, profiles, pressColor, bg
                 <span>Nome</span><span className="row-value">{value.label || "—"}</span><span className="chev">›</span>
               </button>
               <button className="row link" onClick={() => setStep("look")}>
-                <span>{model === "pro" ? "Cor" : "Luz"}</span>
+                <span>{isScreen(model) ? "Cor" : "Luz"}</span>
                 <span className="row-value"><i className="dot" style={{ background: `#${value.color}` }} /> #{value.color}</span><span className="chev">›</span>
               </button>
             </div>
@@ -979,11 +980,17 @@ export function WallpaperCanvas({ preset, width, height, animate = true }: { pre
   return <canvas ref={ref} width={width} height={height} />;
 }
 
-/** Wallpapers need the DIV Deck Pro 4.3 firmware, which isn't out yet: until then the picker stays
- *  hidden (a Touch only shows the background colour, so offering animations there just confuses). */
-const WALLPAPERS_READY = false;
+/** Behind the deck preview of a DIV Deck Pro: the profile's wallpaper, as the deck shows it. */
+function DeckWall({ profile }: { profile: Profile }) {
+  const wp = profile.wallpaper;
+  if (wp?.kind === "image") return <img className="deck-wall" src={wp.image} alt="" />;
+  if (wp?.kind === "animated") return <div className="deck-wall"><WallpaperCanvas preset={wp.preset} width={400} height={240} /></div>;
+  return null;
+}
 
-export function ProfileBackground({ profile, onChange }: { profile: Profile; onChange: (p: Profile) => void }) {
+/** Background colour of a profile; on a DIV Deck Pro also a picture or an animated wallpaper
+ *  (the Touch shows the colour only, so the wallpaper picker is offered for the Pro alone). */
+export function ProfileBackground({ profile, wallpapers = false, onChange }: { profile: Profile; wallpapers?: boolean; onChange: (p: Profile) => void }) {
   const bg = profileBg(profile);
   const wp = profile.wallpaper ?? { kind: "color" as const };
   const [open, setOpen] = useState(false);
@@ -1008,12 +1015,12 @@ export function ProfileBackground({ profile, onChange }: { profile: Profile; onC
           <input type="color" value={`#${bg}`} onChange={(e) => onChange({ ...profile, background: e.target.value.slice(1) })} />
         </label>
       </div>
-      {WALLPAPERS_READY && <button className={`btn small ${open ? "on" : ""}`} onClick={() => setOpen((o) => !o)}>
-        DIV Deck Pro: {wp.kind === "image" ? "imagem" : wp.kind === "animated" ? wallpaperById(wp.preset).name : "cor"} <span className="chev">{open ? "▴" : "▾"}</span>
+      {wallpapers && <button className={`btn small ${open ? "on" : ""}`} onClick={() => setOpen((o) => !o)}>
+        Papel de parede: {wp.kind === "image" ? "imagem" : wp.kind === "animated" ? wallpaperById(wp.preset).name : "só a cor"} <span className="chev">{open ? "▴" : "▾"}</span>
       </button>}
-      {WALLPAPERS_READY && open && (
+      {wallpapers && open && (
         <div className="wallpaper-pop">
-          <p className="hint"><b>Só para o DIV Deck Pro</b> (tela 4,3″, em breve): imagem ou fundo animado atrás das teclas. O DIV Deck Touch mostra apenas a cor escolhida ao lado.</p>
+          <p className="hint">Imagem ou fundo animado atrás das teclas do DIV Deck Pro. O DIV Deck Touch mostra só a cor.</p>
           <div className="wp-grid">
             <button className={`wp ${wp.kind === "color" ? "on" : ""}`} onClick={() => pick({ kind: "color" })}>
               <span className="wp-swatch" style={{ background: `#${bg}` }} /><span>Só a cor</span>

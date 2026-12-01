@@ -1,0 +1,7 @@
+# DIV Deck Pro (16 MB flash): one app (flashed over USB, no OTA) and a big LittleFS for the
+# tile faces (133 x 140, ~280 of them) and the wallpaper picture.
+# Name,   Type, SubType,  Offset,   Size
+nvs,      data, nvs,      0x9000,   0x5000
+factory,  app,  factory,  0x10000,  0x300000
+spiffs,   data, spiffs,   0x310000, 0xCE0000
+coredump, data, coredump, 0xFF0000, 0x10000

@@ -111,6 +111,8 @@ export async function drawKeyIcon(g: CanvasRenderingContext2D, k: KeyConfig, siz
 // 86 x 96 RGB565 big-endian. Same look as the tiles in the app, much nicer than the deck's own fonts.
 
 export const FACE_W = 86, FACE_H = 90;
+/** DIV Deck Pro (4.3"): the same face drawn 1.55x bigger; its corners are cut on the deck, over the wallpaper. */
+export const FACE_L_W = 133, FACE_L_H = 140;
 const FACE_VERSION = "f3";   // keep: changing it makes every deck download all its tile faces again
 
 const SANS = '-apple-system, "SF Pro Text", "Segoe UI", system-ui, sans-serif';
@@ -253,16 +255,19 @@ export async function drawFace(g: CanvasRenderingContext2D, k: KeyConfig, profil
 
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 
-/** 86 x 96 RGB565 big-endian with ordered dithering (smooth gradients on the 16-bit panel), base64. */
-async function renderFace(k: KeyConfig, profiles: Profile[], apps: AppInfo[], bg: string): Promise<string | null> {
-  const c = document.createElement("canvas"); c.width = FACE_W; c.height = FACE_H;
+/** RGB565 big-endian with ordered dithering (smooth gradients on the 16-bit panel), base64.
+ *  big: the DIV Deck Pro's 133 x 140 face (same drawing, scaled; corners filled with the tile colour). */
+async function renderFace(k: KeyConfig, profiles: Profile[], apps: AppInfo[], bg: string, big = false): Promise<string | null> {
+  const W = big ? FACE_L_W : FACE_W, H = big ? FACE_L_H : FACE_H;
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
   const g = c.getContext("2d", { willReadFrequently: true })!;
-  if (!(await drawFace(g, k, profiles, apps, bg))) return null;
-  const px = g.getImageData(0, 0, FACE_W, FACE_H).data;
-  const out = new Uint8Array(FACE_W * FACE_H * 2);
-  for (let y = 0, o = 0; y < FACE_H; y++) {
-    for (let x = 0; x < FACE_W; x++, o += 2) {
-      const i = (y * FACE_W + x) * 4;
+  if (big) g.scale(W / FACE_W, H / FACE_H);
+  if (!(await drawFace(g, k, profiles, apps, big ? k.color.replace("#", "").padEnd(6, "0").slice(0, 6) : bg))) return null;
+  const px = g.getImageData(0, 0, W, H).data;
+  const out = new Uint8Array(W * H * 2);
+  for (let y = 0, o = 0; y < H; y++) {
+    for (let x = 0; x < W; x++, o += 2) {
+      const i = (y * W + x) * 4;
       const d = BAYER[(y & 3) * 4 + (x & 3)] / 16 - 0.5;
       const r = Math.max(0, Math.min(31, Math.round(px[i] / 8.226 + d)));
       const gg = Math.max(0, Math.min(63, Math.round(px[i + 1] / 4.048 + d)));
@@ -287,25 +292,40 @@ function faceKey(k: KeyConfig, profiles: Profile[], bg: string): string {
 
 export const profileBg = (p: Profile) => (p.background && /^[0-9a-f]{6}$/i.test(p.background) ? p.background.toLowerCase() : "000000");
 
-/** Make sure every key of every profile has its face rendered and cached, then tell the backend which goes where. */
-export async function syncTileIcons(config: Config, apps: AppInfo[]): Promise<void> {
+/** Make sure every key of every profile has its face rendered and cached, then tell the backend which goes where.
+ *  Map keys: "<profile>" Touch faces, "<profile>#L" DIV Deck Pro faces (only once a Pro has been
+ *  connected), "<profile>#W" the Pro's wallpaper picture. */
+export async function syncTileIcons(config: Config, apps: AppInfo[], proConnected = false): Promise<void> {
   const map: Record<string, (string | null)[]> = {};
-  const todo = new Map<string, [KeyConfig, string]>();
+  const todo = new Map<string, () => Promise<string | null>>();
+  const hasPro = proConnected || (config.decks ?? []).some((d) => d.model === "pro43");
   for (const p of config.profiles) {
     const bg = profileBg(p);
     map[p.id] = p.keys.map((k) => {
       if (isEmptyKey(k)) return null;
       const h = hash(faceKey(k, config.profiles, bg));
-      todo.set(h, [k, bg]);
+      todo.set(h, () => renderFace(k, config.profiles, apps, bg));
       return h;
     });
+    if (!hasPro) continue;
+    map[`${p.id}#L`] = p.keys.map((k) => {
+      if (isEmptyKey(k)) return null;
+      const h = hash(JSON.stringify(["L", faceKey(k, config.profiles, "000000")]));   // corners are cut on the deck: no background in it
+      todo.set(h, () => renderFace(k, config.profiles, apps, bg, true));
+      return h;
+    });
+    const wp = p.wallpaper;
+    if (wp?.kind === "image" && wp.image.startsWith("data:image/jpeg;base64,")) {
+      const h = hash(JSON.stringify(["W", wp.image]));
+      todo.set(h, async () => wp.image.slice("data:image/jpeg;base64,".length));
+      map[`${p.id}#W`] = [h];
+    }
   }
   const missing = new Set(await api.iconsMissing([...todo.keys()]));
   const failed = new Set<string>();
   for (const h of missing) {
     try {
-      const [k, bg] = todo.get(h)!;
-      const data = await renderFace(k, config.profiles, apps, bg);
+      const data = await todo.get(h)!();
       if (data) await api.putIcon(h, data); else failed.add(h);
     } catch { failed.add(h); /* the deck draws this one itself */ }
   }

@@ -74,7 +74,9 @@ export interface Config {
   decks?: DeckSettings[];
 }
 
-export type DeckModel = "mx" | "pro";
+export type DeckModel = "mx" | "pro" | "pro43";
+/** Decks with a screen: DIV Deck Touch ("pro", 4") and DIV Deck Pro ("pro43", 4.3", wallpapers). */
+export const isScreen = (m: DeckModel | string | undefined) => m === "pro" || m === "pro43";
 
 /** Saved settings of a deck (the backend registers every deck the first time it connects). */
 export interface DeckSettings {
@@ -114,7 +116,7 @@ export interface AppStateDto {
   accessibility: boolean;
 }
 
-export const modelName = (m: DeckModel) => (m === "pro" ? "DIV Deck Touch" : "DIV Deck MX");
+export const modelName = (m: DeckModel) => (m === "pro" ? "DIV Deck Touch" : m === "pro43" ? "DIV Deck Pro" : "DIV Deck MX");
 
 export const KEYS = 15;
 export const COLS = 5;
@@ -223,6 +225,8 @@ const mock = (() => {
       connected: true, port: "/dev/cu.usbserial-0001", firmware: "1.0.0", active: config.baseProfile },
     { id: "pro-30edab12cd34", name: "DIV Deck Touch", model: "pro", profile: config.baseProfile, followApp: false, flipped: false, status: { show: true, time: true, date: true, profile: true },
       connected: true, port: "/dev/cu.usbmodem101", firmware: "0.2.0", active: config.baseProfile },
+    { id: "pro43-a1b2c3d4e5f6", name: "DIV Deck Pro", model: "pro43", profile: config.baseProfile, followApp: false, flipped: false, status: { show: true, time: true, date: true, profile: true },
+      connected: true, port: "/dev/cu.usbmodem201", firmware: "0.1.0", active: config.baseProfile },
   ];
   const pushDecks = () => emit("deck://decks", structuredClone(decks));
   const ids: Record<string, string> = {

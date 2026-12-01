@@ -23,7 +23,7 @@ use tauri::AppHandle;
 #[serde(rename_all = "camelCase")]
 pub struct LinkInfo {
     pub id: String,
-    /// "mx" or "pro"
+    /// "mx", "pro" (Touch) or "pro43" (Pro)
     pub model: String,
     pub port: String,
     pub firmware: String,
@@ -327,5 +327,7 @@ mod tests {
         assert_eq!((a.model.as_str(), a.id.as_str(), a.firmware.as_str()), ("mx", "port-cu-usbserial-0001", "1.0.0"));
         let b = parse_hello(" 0.2.0 KEYS=15 MODEL=PRO ID=A1B2C3", "/dev/cu.usbmodem101");
         assert_eq!((b.model.as_str(), b.id.as_str()), ("pro", "pro-a1b2c3"));
+        let c = parse_hello(" 0.1.0 KEYS=15 MODEL=PRO43 ID=00AABB RST=1", "/dev/cu.usbmodem1");
+        assert_eq!((c.model.as_str(), c.id.as_str()), ("pro43", "pro43-00aabb"));
     }
 }
