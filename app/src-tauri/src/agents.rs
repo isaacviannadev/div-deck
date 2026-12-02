@@ -299,6 +299,11 @@ fn changed(app: &AppHandle) {
 
 // ------------------------------------------------------------------ deck keys
 
+/// Some session waits for you (the MX doesn't rest then: its keys must show it).
+pub fn needs_you() -> bool {
+    sessions().lock().unwrap().iter().any(|s| s.state == AState::Waiting)
+}
+
 /// The permission an "Agente" key would answer now: (project, tool).
 pub fn asking(slot: u8) -> Option<(String, String)> {
     let list = sessions().lock().unwrap();

@@ -18,7 +18,8 @@ pub fn line() -> &'static str {
 pub fn spawn(app: AppHandle) {
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_secs(2));
-        let rest = screen_locked() || idle_secs().is_some_and(|s| s >= IDLE_SECS);
+        // an AI agent waiting for an answer keeps the keys awake: that's when the deck must show it
+        let rest = (screen_locked() || idle_secs().is_some_and(|s| s >= IDLE_SECS)) && !crate::agents::needs_you();
         if rest != RESTING.swap(rest, Ordering::Relaxed) {
             crate::log(if rest { "computer locked or idle: decks rest" } else { "computer in use again" });
             let st = app.state::<crate::AppState>();
