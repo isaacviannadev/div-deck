@@ -1081,6 +1081,52 @@ fn build_app_menu(app: &tauri::App) -> tauri::Result<Menu<tauri::Wry>> {
     Menu::with_items(h, &[&app_menu, &file, &edit, &deck, &window, &help])
 }
 
+/// Windows: the same commands in a menu bar on the main window (no app menu there). Ctrl+S/Z/Y are
+/// left to the window's own key handling, so they don't fire twice.
+#[cfg(not(target_os = "macos"))]
+fn build_win_menu(app: &tauri::App) -> tauri::Result<Menu<tauri::Wry>> {
+    use tauri::menu::{AboutMetadata, PredefinedMenuItem, Submenu};
+    let h = app.handle();
+    let item = |id: &str, text: &str, acc: Option<&str>| MenuItem::with_id(h, id, text, true, acc);
+    let sep = || PredefinedMenuItem::separator(h);
+    let about = AboutMetadata {
+        name: Some("DIV Deck".into()),
+        version: Some(app.package_info().version.to_string()),
+        copyright: Some("DIV Tecnologia".into()),
+        website: Some(SITE_URL.into()),
+        ..Default::default()
+    };
+    let file = Submenu::with_items(h, "&Arquivo", true, &[
+        &item("new_profile", "Novo perfil", Some("CmdOrCtrl+N"))?,
+        &item("duplicate_profile", "Duplicar perfil", Some("CmdOrCtrl+D"))?,
+        &item("delete_profile", "Apagar perfil…", None)?,
+        &sep()?,
+        &item("save", "Salvar\tCtrl+S", None)?,
+        &item("discard", "Descartar alterações…", None)?,
+        &sep()?,
+        &item("import", "Importar perfis…", Some("CmdOrCtrl+O"))?,
+        &item("export", "Exportar perfis…", Some("CmdOrCtrl+Shift+E"))?,
+        &sep()?,
+        &item("open_config", "Mostrar pasta de configuração", None)?,
+        &sep()?,
+        &item("quit", "Sair do DIV Deck", None)?,
+    ])?;
+    let deck = Submenu::with_items(h, "&Deck", true, &[
+        &item("save_device", "Gravar teclas no deck", Some("CmdOrCtrl+Shift+S"))?,
+        &item("test_key", "Testar tecla selecionada", Some("CmdOrCtrl+T"))?,
+        &item("clear_key", "Limpar tecla selecionada…", None)?,
+    ])?;
+    let help = Submenu::with_items(h, "A&juda", true, &[
+        &item("help_manual", "Manual do DIV Deck Touch", None)?,
+        &item("help_site", "Site do DIV Deck", None)?,
+        &item("help_issue", "Reportar um problema…", None)?,
+        &sep()?,
+        &item("check_update", "Verificar atualizações…", None)?,
+        &PredefinedMenuItem::about(h, Some("Sobre o DIV Deck"), Some(about))?,
+    ])?;
+    Menu::with_items(h, &[&file, &deck, &help])
+}
+
 /// Menu clicks: some are done here, the rest go to the window (which owns unsaved edits).
 fn on_app_menu(app: &AppHandle, id: &str) {
     use tauri_plugin_opener::OpenerExt;
@@ -1204,6 +1250,12 @@ pub fn run() {
             {
                 let m = build_app_menu(app)?;
                 app.handle().set_menu(m)?;
+            }
+            // Windows: on the main window only (the peek panel and the heads-up stay bare)
+            #[cfg(not(target_os = "macos"))]
+            if let Some(w) = app.get_webview_window("main") {
+                let m = build_win_menu(app)?;
+                w.set_menu(m)?;
             }
             // tray menu: same ids as the app menu, handled by on_app_menu
             let show = MenuItem::with_id(app, "show", "Abrir DIV Deck", true, None::<&str>)?;
