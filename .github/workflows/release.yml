@@ -6,6 +6,9 @@ name: Release
 on:
   release:
     types: [published]
+  # by hand on a tag (Actions > Release > Run workflow, branch = the tag) when the release event
+  # didn't start a run; tauri-action creates or completes the release itself
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -20,7 +23,7 @@ jobs:
       - name: Attach firmware images
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.event.release.tag_name }}" docs/firmware/*.bin --clobber --repo "${{ github.repository }}"
+        run: gh release upload "${{ github.ref_name }}" docs/firmware/*.bin --clobber --repo "${{ github.repository }}"
 
   build:
     strategy:
