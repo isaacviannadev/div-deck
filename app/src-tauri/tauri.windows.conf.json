@@ -22,8 +22,17 @@
         "languages": [
           "PortugueseBR",
           "English"
-        ]
+        ],
+        "installerHooks": "windows/installer-hooks.nsh"
       }
+    },
+    "resources": {
+      "../../docs/firmware/*.bin": "firmware/",
+      "windows/cp210x/silabser.inf": "drivers/cp210x/silabser.inf",
+      "windows/cp210x/silabser.cat": "drivers/cp210x/silabser.cat",
+      "windows/cp210x/x64/silabser.sys": "drivers/cp210x/x64/silabser.sys",
+      "windows/cp210x/x86/silabser.sys": "drivers/cp210x/x86/silabser.sys",
+      "windows/cp210x/arm64/silabser.sys": "drivers/cp210x/arm64/silabser.sys"
     }
   }
 }
