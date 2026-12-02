@@ -1,6 +1,6 @@
 [package]
 name = "divdeck"
-version = "0.6.23"
+version = "0.6.24"
 description = "DIV Deck companion app"
 authors = ["Isaac Vianna"]
 edition = "2024"
