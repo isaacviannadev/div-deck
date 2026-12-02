@@ -6,8 +6,8 @@ name: Release
 on:
   release:
     types: [published]
-  # by hand on a tag (Actions > Release > Run workflow, branch = the tag) when the release event
-  # didn't start a run; tauri-action creates or completes the release itself
+  # by hand (Actions > Release > Run workflow, on main) when the release event didn't start a run:
+  # the tag is v<app version>; tauri-action creates the release (and the tag) or completes it
   workflow_dispatch:
 
 permissions:
@@ -16,14 +16,17 @@ permissions:
 jobs:
   # the deck firmwares (full images, flash at 0x0) built from firmware/ and firmware-pro/ live in
   # docs/firmware: attach them to every release
+  # (after the build: on a manual run the release only exists once tauri-action has created it)
   firmware:
+    needs: build
+    if: always()
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Attach firmware images
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.ref_name }}" docs/firmware/*.bin --clobber --repo "${{ github.repository }}"
+        run: gh release upload "v$(jq -r .version app/package.json)" docs/firmware/*.bin --clobber --repo "${{ github.repository }}"
 
   build:
     strategy:
@@ -92,8 +95,8 @@ jobs:
           # (A paid Apple Developer ID would also remove the "unidentified developer" warning.)
         with:
           projectPath: app
-          tagName: ${{ github.ref_name }}
-          releaseName: DIV Deck ${{ github.ref_name }}
+          tagName: v__VERSION__
+          releaseName: DIV Deck v__VERSION__
           releaseBody: |
             Baixe o instalador do seu sistema abaixo.
             Guia de primeiros passos: https://deck.divtecnologia.com.br/#comecar
