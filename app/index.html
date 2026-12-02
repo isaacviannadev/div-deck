@@ -5,6 +5,26 @@
     
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>DIV Deck</title>
+    <script>
+      // before the app's own code: any failure to load or start it (a script that doesn't arrive, an
+      // error while it starts) goes to divdeck.log, and the page says so instead of staying blank
+      (function () {
+        function log(m) { try { window.__TAURI_INTERNALS__.invoke("ui_log", { msg: m }); } catch (e) {} }
+        log("page " + location.href + " " + navigator.userAgent);
+        window.addEventListener("error", function (e) {
+          var t = e.target;
+          log(t && t !== window && (t.src || t.href) ? "failed to load " + (t.src || t.href) : "error " + e.message + " @ " + e.filename + ":" + e.lineno);
+        }, true);
+        window.addEventListener("unhandledrejection", function (e) { log("rejection " + String(e.reason)); });
+        setTimeout(function () {
+          var r = document.getElementById("root");
+          if (r && !r.firstChild) {
+            log("app did not start after 10 s");
+            r.innerHTML = '<div style="font:14px system-ui;color:#ccc;padding:40px;text-align:center">DIV Deck não iniciou. Detalhes em %APPDATA%\\DIV Deck\\divdeck.log</div>';
+          }
+        }, 10000);
+      })();
+    </script>
   </head>
 
   <body>
