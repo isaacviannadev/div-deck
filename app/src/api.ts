@@ -265,7 +265,7 @@ const mock = (() => {
     Discord: "com.hnc.Discord", Steam: "com.valvesoftware.steam", ChatGPT: "com.openai.chat", Claude: "com.anthropic.claudefordesktop",
   };
   const apps: AppInfo[] = ["Arc", "ChatGPT", "Claude", "Cursor", "Discord", "Figma", "Finder", "Notes", "Safari", "Steam", "Terminal", "Visual Studio Code"]
-    .map((name) => ({ name, path: `/Applications/${name}.app`, bundleId: ids[name] ?? `com.example.${name}`, icon: null }));
+    .map((name) => ({ name, path: `/Applications/${name}.app`, bundleId: ids[name] ?? `com.example.${name}`, icon: (globalThis as { __mockIcons?: Record<string, string> }).__mockIcons?.[name] ?? null }));
 
   return {
     listen(ev: string, cb: (p: unknown) => void): Unlisten {
@@ -330,8 +330,10 @@ const mock = (() => {
         }
         case "list_apps":
           return apps;
-        case "app_icon":
-          return null;
+        case "app_icon": {
+          const icns = args!.icns as string;
+          return icns.startsWith("data:") ? icns : null;
+        }
         case "accessibility_status":
         case "input_access":
           return true;

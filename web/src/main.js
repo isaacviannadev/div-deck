@@ -338,7 +338,7 @@ function initThree() {
     mx: FACES.mx.map((n, i) => i ? loadTex(`assets/faces/mx-${n}.png`) : null),
     pro: FACES.pro.map((n) => n ? loadTex(`assets/faces/${n}.png`) : null),
   };
-  let faceMx = null, faceTouch = null, podInlay = null;
+  let faceMx = null, faceTouch = null, glowSlit = null;
   const pod = new THREE.Group(); layers.cover.add(pod);
   const oled = document.createElement('canvas'); oled.width = 256; oled.height = 128;
   const oledTex = new THREE.CanvasTexture(oled); oledTex.colorSpace = THREE.SRGBColorSpace;
@@ -361,7 +361,7 @@ function initThree() {
   const pick = []; // meshes for raycasting
   const state = { mix: model === 'pro' ? 1 : 0, p: 0, explode: 0, mx: 0, my: 0, tmx: 0, tmy: 0, hover: -1, profile: '', wave: 0, flash: new Array(15).fill(0) };
 
-  new GLTFLoader().load('assets/divdeck.glb', (gltf) => {
+  new GLTFLoader().load('assets/divdeck.glb?v=24', (gltf) => {
     const get = (n) => { const m = gltf.scene.getObjectByName(n); m.geometry = toCreasedNormals(m.geometry, THREE.MathUtils.degToRad(35)); return m; };
     const tray = get('tray'); tray.material = mat.tray; layers.tray.add(tray);
     const lid = get('lid'); lid.material = mat.lid; layers.plate.add(lid);
@@ -375,23 +375,16 @@ function initThree() {
     faceMx.rotation.z = Math.PI;   // the renders are drawn from the front of the deck
     faceMx.visible = faceState.mx !== 0;
     layers.cover.add(faceMx);
-    // the OLED pod clips on behind the keys
-    for (const n of ['pod_shell', 'pod_base', 'pod_glass']) {
-      const m = gltf.scene.getObjectByName(n); if (!m) continue;
-      m.geometry = toCreasedNormals(m.geometry, THREE.MathUtils.degToRad(35));
-      m.material = n === 'pod_glass' ? new THREE.MeshBasicMaterial({ color: 0x07080a }) : n === 'pod_base' ? mat.lid : mat.cover;
-      pod.add(m);
-      if (n === 'pod_glass') {
-        // the OLED: time, date and the profile, as the firmware draws them
-        m.geometry.computeBoundingBox(); const g = m.geometry.boundingBox;
-        const scr = new THREE.Mesh(new THREE.PlaneGeometry((g.max.x - g.min.x) * 0.86, (g.max.y - g.min.y) * 0.8), new THREE.MeshBasicMaterial({ map: oledTex, transparent: true, toneMapped: false }));
-        scr.position.set((g.min.x + g.max.x) / 2, (g.min.y + g.max.y) / 2, g.max.z + 0.05); scr.rotation.z = Math.PI; scr.renderOrder = 3; pod.add(scr);
-      }
-    }
-    { const t = texLoader.load('assets/pod_inlay.png'); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-      const a = { x0: 22.70, x1: 76.28, y0: -16.09, y1: 7.73, z: 13.6 };
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(a.x1 - a.x0, a.y1 - a.y0), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, toneMapped: false }));
-      m.position.set((a.x0 + a.x1) / 2, (a.y0 + a.y1) / 2, a.z + 0.03); m.renderOrder = 2; m.visible = faceState.mx === 1; podInlay = m; pod.add(m); }
+    // v2.4: the OLED sits in the tongue at the back, under a screen plate flush with the face
+    { const plate = get('screen_plate'); plate.material = mat.cover; pod.add(plate); }
+    { const g = gltf.scene.getObjectByName('oled_glass'); g.material = new THREE.MeshBasicMaterial({ color: 0x050607 }); pod.add(g);
+      // the OLED: time, date and the profile, as the firmware draws them
+      g.geometry.computeBoundingBox(); const b = g.geometry.boundingBox;
+      const scr = new THREE.Mesh(new THREE.PlaneGeometry((b.max.x - b.min.x) * 0.95, (b.max.y - b.min.y) * 0.88), new THREE.MeshBasicMaterial({ map: oledTex, transparent: true, toneMapped: false }));
+      scr.position.set((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, b.max.z + 0.05); scr.rotation.z = Math.PI; scr.renderOrder = 3; pod.add(scr); }
+    // the RGB light slit at the back-left (3 LEDs under a diffuser), rainbow like the firmware's default mode
+    { const g = gltf.scene.getObjectByName('glow_slit');
+      if (g) { g.material = new THREE.MeshBasicMaterial({ color: 0x38d6ff, toneMapped: false }); glowSlit = g; layers.tray.add(g); } }
     const swGeo = get('switch').geometry, stemGeo = get('stem').geometry;
     const capGeos = [get('keycap1').geometry, get('keycap2').geometry, get('keycap3').geometry]; // Pro caps, sculpted per row
     for (let k = 0; k < 15; k++) {
@@ -524,7 +517,7 @@ function initThree() {
         faceState.lift = Math.min(1, faceState.lift + (reduceMotion ? 1 : 0.12));
         if (faceState.lift >= 1) {
           faceState[want] = fi;
-          if (want === 'mx' && faceMx) { faceMx.material.map = faceTex.mx[fi]; faceMx.material.needsUpdate = true; faceMx.visible = fi !== 0; if (podInlay) podInlay.visible = fi === 1; }
+          if (want === 'mx' && faceMx) { faceMx.material.map = faceTex.mx[fi]; faceMx.material.needsUpdate = true; faceMx.visible = fi !== 0; }
           if (want === 'pro' && faceTouch) { faceTouch.material.map = faceTex.pro[fi]; faceTouch.material.needsUpdate = true; faceTouch.visible = fi !== 0; }
         }
       } else faceState.lift = Math.max(0, faceState.lift - 0.08);
@@ -607,6 +600,7 @@ function initThree() {
       if (caps[k]) caps[k].position.z = lerp(caps[k].position.z, CAP_Z - (hov ? 2.2 : 0) - state.flash[k] * 1.2 - Math.sin(flip[k] * Math.PI) * 1.4, 0.25);
     }
 
+    if (glowSlit) glowSlit.material.color.setHSL((t * 0.06) % 1, 0.95, 0.6).multiplyScalar(1.6 + wave * 1.4);
     // Pro screen: tile colours follow the profile, rainbow wave in the light phase
     if (isPro || m > 0.3) {
       for (let k = 0; k < 15; k++) { proColor[k].lerp(proTarget[k], 0.08); proFlip[k] = Math.max(0, proFlip[k] - 0.05); }
@@ -686,6 +680,10 @@ fetch('https://api.github.com/repos/isaacviannadev/div-deck/releases/latest')
     if (mac) document.getElementById('dl-mac').href = mac.browser_download_url;
     if (win) document.getElementById('dl-win').href = win.browser_download_url;
     document.getElementById('version').textContent = `Versão ${v} · ${new Date(rel.published_at).toLocaleDateString('pt-BR')}`;
+    // the app ships the deck firmwares; their versions are in the image names
+    const fw = (re) => (find(re)?.name.match(/_firmware_([\d.]+)_/) || [])[1];
+    const setV = (id, val) => { const el = document.getElementById(id); if (el && val) el.textContent = val; };
+    setV('v-app', v); setV('v-mx', fw(/^DIVDeckMX_firmware/)); setV('v-touch', fw(/^DIVDeckTouch_firmware/));
     const mine = isWin ? win : isMac ? mac : null;
     if (mine) {
       document.querySelectorAll('.hero-dl').forEach((a) => {
@@ -712,4 +710,21 @@ if (typeof packDialog?.showModal === 'function') {
     });
   }
   packDialog.addEventListener('click', (event) => { if (event.target === packDialog) packDialog.close(); });
+}
+
+// App section: screenshot tabs
+{
+  const tabs = [...document.querySelectorAll('[data-app-shot]')];
+  const shots = [...document.querySelectorAll('.app-frame img')];
+  const cap = document.getElementById('app-cap');
+  const caps = [
+    'Cada tecla em quatro passos: ação, configuração, aparência e resumo. Teste na hora, sem sair do editor.',
+    'No Touch, cada tecla mostra ícone, nome e cor. Escolha o fundo da tela por perfil.',
+    'Todos os decks num só lugar: nome, perfil, tecla de perfil, tela OLED e a versão do firmware, com atualização num clique.',
+  ];
+  tabs.forEach((t, i) => t.addEventListener('click', () => {
+    tabs.forEach((x, j) => x.setAttribute('aria-selected', String(i === j)));
+    shots.forEach((im, j) => { im.hidden = i !== j; });
+    if (cap) cap.textContent = caps[i];
+  }));
 }

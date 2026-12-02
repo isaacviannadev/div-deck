@@ -84,7 +84,7 @@ html.win .brand { padding-top: 6px; }
 .device-icon { width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; background: var(--fill-2); color: var(--text-2); flex: none; }
 .device.ok .device-icon { background: color-mix(in srgb, var(--ok) 22%, transparent); color: var(--ok); }
 .device-text { min-width: 0; flex: 1; }
-.device-text strong { display: block; font-weight: 500; }
+.device-text strong { display: block; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .device-text small { display: block; font-size: 11px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .device-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); flex: none; animation: pulse 1.4s ease-in-out infinite; }
 .device.ok .device-dot { background: var(--ok); animation: none; }
