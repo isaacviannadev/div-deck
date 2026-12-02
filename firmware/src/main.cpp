@@ -22,6 +22,7 @@
 //     H <mask>                                    OLED: bit0 on, bit1 time, bit2 date, bit3 profile (saved)
 //     G <mode>                                    light slit: 0 off, 1 rainbow (default), 2 breathe in the press colour (saved)
 //     Z <0|1>                                     1: the computer is locked or unused - the keys show the wave; 0: the profile again
+//     I                                           diagnostics: "I2C <addresses found> OLED <ok|none>"
 //     M [l1|l2|l3]                                OLED message over everything else (an AI agent asking): small, big, small line; bare "M" clears
 //
 // Optional 0.96" SSD1306 OLED (I2C 0x3C/0x3D on OLED_SDA/OLED_SCL, v1.4 pod). It is mounted upside
@@ -305,6 +306,13 @@ static void handleLine(char *line) {
     strncpy(profileName, strlen(raw) > 2 ? raw + 2 : "", sizeof profileName - 1);
     profileName[sizeof profileName - 1] = '\0';
     oledDirty = true; Serial.println("OK");
+  } else if (!strcmp(cmd, "I")) {
+    Serial.print("I2C");
+    for (uint8_t a = 1; a < 127; a++) {
+      Wire.beginTransmission(a);
+      if (Wire.endTransmission() == 0) Serial.printf(" %02X", a);
+    }
+    Serial.printf(" OLED %s SDA=%u SCL=%u\n", oledOk ? "ok" : "none", OLED_SDA, OLED_SCL);
   } else if (!strcmp(cmd, "M")) {
     // up to 3 lines split by '|', from the rest of the raw line; "M" alone clears
     const char *p = strlen(raw) > 2 ? raw + 2 : "";
@@ -401,8 +409,10 @@ void loop() {
   static uint32_t lastGlow = 0;
   if (now - lastGlow >= 33) { lastGlow = now; renderGlow(now); }
   // OLED: redraw when something changed, every minute for the clock, every second on the splash
-  static uint32_t lastOled = 0;
+  static uint32_t lastOled = 0, lastProbe = 0;
   static int lastMin = -1;
+  // a display plugged in (or a loose jumper fixed) after boot shows up within 5 s
+  if (!oledOk && now - lastProbe >= 5000) { lastProbe = now; setupOled(); oledDirty = true; }
   if (oledOk && now - lastOled >= 250) {
     lastOled = now;
     struct tm t;
