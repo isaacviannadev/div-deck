@@ -76,9 +76,21 @@ fn sessions() -> &'static Mutex<Vec<Session>> {
     static S: OnceLock<Mutex<Vec<Session>>> = OnceLock::new();
     S.get_or_init(|| Mutex::new(vec![]))
 }
-fn presses() -> &'static Mutex<HashMap<(String, u8), Instant>> {
-    static P: OnceLock<Mutex<HashMap<(String, u8), Instant>>> = OnceLock::new();
+/// Agent keys held down now: when, and the session whose permission the press answers.
+fn presses() -> &'static Mutex<HashMap<(String, u8), (Instant, Option<String>)>> {
+    static P: OnceLock<Mutex<HashMap<(String, u8), (Instant, Option<String>)>>> = OnceLock::new();
     P.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// The key is held down and shows the press feedback ("SIM" / "NAO"): the redraws leave it alone.
+pub fn pressing(deck: &str, key: u8) -> bool {
+    presses().lock().unwrap().get(&(deck.to_string(), key)).is_some_and(|p| p.1.is_some())
+}
+
+static TICK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// Advances the blink clock (every 450 ms); returns the new value.
+pub fn tick() -> u32 {
+    TICK.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1
 }
 
 fn home() -> PathBuf {
@@ -263,7 +275,15 @@ pub fn look(slot: u8) -> (String, String, String, bool) {
     };
     let name: String = s.name.chars().take(10).collect();
     match (s.state, s.pending.is_some()) {
-        (AState::Waiting, true) => ("ffb020".into(), name, "txt ?".into(), true),
+        // a permission: the tile label turns between the project and how to answer
+        (AState::Waiting, true) => {
+            let label = match (TICK.load(std::sync::atomic::Ordering::Relaxed) / 3) % 3 {
+                0 => name,
+                1 => "toque: SIM".into(),
+                _ => "segure: NAO".into(),
+            };
+            ("ffb020".into(), label, "txt ?".into(), true)
+        }
         (AState::Waiting, false) => ("ffb020".into(), name, "txt ...".into(), false),
         (AState::Working, _) => ("2a6cff".into(), name, "txt >_".into(), false),
         (AState::Done, _) => ("30d158".into(), name, "txt ok".into(), false),
@@ -279,27 +299,63 @@ fn changed(app: &AppHandle) {
 
 // ------------------------------------------------------------------ deck keys
 
+/// The permission an "Agente" key would answer now: (project, tool).
+pub fn asking(slot: u8) -> Option<(String, String)> {
+    let list = sessions().lock().unwrap();
+    let s = &list[pick(&list, slot)?];
+    s.pending.as_ref().map(|p| (s.name.clone(), p.tool.clone()))
+}
+
 /// Called for every key event before the normal actions. True = it was an "Agente" key.
+/// A press on a key that shows a permission answers it when released: the key turns green ("SIM")
+/// at once and red ("NAO") once held for 0.6 s, so what happens on release is always on the key.
 pub fn on_key(app: &AppHandle, deck: &str, key: u8, down: bool, action: &Action) -> bool {
     let Action::Agent { slot } = action else { return false };
     let k = (deck.to_string(), key);
     if down {
-        presses().lock().unwrap().insert(k, Instant::now());
+        let target = {
+            let list = sessions().lock().unwrap();
+            pick(&list, *slot).filter(|&i| list[i].pending.is_some()).map(|i| list[i].id.clone())
+        };
+        let since = Instant::now();
+        let asks = target.is_some();
+        presses().lock().unwrap().insert(k.clone(), (since, target));
+        if asks {
+            crate::agent_feedback(app, deck, key, Some(true));
+            let app = app.clone();
+            thread::spawn(move || {
+                thread::sleep(LONG_PRESS);
+                let still = presses().lock().unwrap().get(&k).is_some_and(|p| p.0 == since);
+                if still {
+                    crate::agent_feedback(&app, &k.0, k.1, Some(false));
+                }
+            });
+        }
         return true;
     }
-    let held = presses().lock().unwrap().remove(&k).map(|t| t.elapsed()).unwrap_or_default();
-    let allow = held < LONG_PRESS;
+    let Some((since, target)) = presses().lock().unwrap().remove(&k) else { return true };
+    let allow = since.elapsed() < LONG_PRESS;
     let mut list = sessions().lock().unwrap();
-    let Some(i) = pick(&list, *slot) else { return true };
-    let s = &mut list[i];
-    if let Some(p) = s.pending.take() {
-        crate::log(format!("agents: {} {} ({})", if allow { "allowed" } else { "denied" }, p.tool, s.name));
-        let _ = p.tx.send(allow);
-        set_state(s, AState::Working);
-    } else if matches!(s.state, AState::Done | AState::Error) {
-        set_state(s, AState::Idle); // seen
+    match target {
+        Some(id) => {
+            if let Some(s) = list.iter_mut().find(|s| s.id == id) {
+                if let Some(p) = s.pending.take() {
+                    crate::log(format!("agents: {} {} ({})", if allow { "allowed" } else { "denied" }, p.tool, s.name));
+                    let _ = p.tx.send(allow);
+                    set_state(s, AState::Working);
+                }
+            }
+        }
+        None => {
+            if let Some(i) = pick(&list, *slot) {
+                if matches!(list[i].state, AState::Done | AState::Error) {
+                    set_state(&mut list[i], AState::Idle); // seen
+                }
+            }
+        }
     }
     drop(list);
+    crate::agent_feedback(app, deck, key, None);
     changed(app);
     true
 }

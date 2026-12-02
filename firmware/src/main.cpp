@@ -22,6 +22,7 @@
 //     H <mask>                                    OLED: bit0 on, bit1 time, bit2 date, bit3 profile (saved)
 //     G <mode>                                    light slit: 0 off, 1 rainbow (default), 2 breathe in the press colour (saved)
 //     Z <0|1>                                     1: the computer is locked or unused - the keys show the wave; 0: the profile again
+//     M [l1|l2|l3]                                OLED message over everything else (an AI agent asking): small, big, small line; bare "M" clears
 //
 // Optional 0.96" SSD1306 OLED (I2C 0x3C/0x3D on OLED_SDA/OLED_SCL, v1.4 pod). It is mounted upside
 // down in the pod, so the image is rotated 180 deg. Without the OLED everything else works as before.
@@ -72,6 +73,7 @@ static bool oledDirty = true;
 static int64_t clockBase = 0;        // local epoch received from the app (0 = unknown)
 static uint32_t clockAt = 0;         // millis() when clockBase was received
 static char profileName[40] = "";
+static char oledMsg[3][24] = {"", "", ""};   // "M" from the app; shown while oledMsg[1] or [0] is set
 static uint8_t rxLen = 0;
 
 // ---------------------------------------------------------------- persistence
@@ -189,6 +191,23 @@ static bool nowTm(struct tm &t) {
 static void drawOled() {
   if (!oledOk) return;
   oledDirty = false;
+  if (oledMsg[0][0] || oledMsg[1][0]) {
+    // a message from the app (an AI agent waiting for an answer): shown even with the OLED off
+    oled.setPowerSave(0);
+    oled.setContrast(255);
+    oled.clearBuffer();
+    oled.setFont(u8g2_font_6x12_tr);
+    oled.drawStr(2, 10, oledMsg[0]);
+    oled.drawHLine(0, 13, 128);
+    oled.setFont(u8g2_font_logisoso16_tr);
+    int w = oled.getStrWidth(oledMsg[1]);
+    oled.drawStr(max(0, (128 - w) / 2), 38, oledMsg[1]);
+    oled.setFont(u8g2_font_6x12_tr);
+    w = oled.getStrWidth(oledMsg[2]);
+    oled.drawStr(max(0, (128 - w) / 2), 60, oledMsg[2]);
+    oled.sendBuffer();
+    return;
+  }
   if (!(oledMask & 1)) { oled.setPowerSave(1); return; }
   oled.setPowerSave(0);
   oled.setContrast(map(brightness, 0, BRIGHTNESS_MAX, 8, 255));
@@ -285,6 +304,18 @@ static void handleLine(char *line) {
     // the name may contain spaces: take the rest of the raw line after "N "
     strncpy(profileName, strlen(raw) > 2 ? raw + 2 : "", sizeof profileName - 1);
     profileName[sizeof profileName - 1] = '\0';
+    oledDirty = true; Serial.println("OK");
+  } else if (!strcmp(cmd, "M")) {
+    // up to 3 lines split by '|', from the rest of the raw line; "M" alone clears
+    const char *p = strlen(raw) > 2 ? raw + 2 : "";
+    for (uint8_t i = 0; i < 3; i++) {
+      const char *bar = strchr(p, '|');
+      size_t n = bar ? (size_t)(bar - p) : strlen(p);
+      n = min(n, sizeof oledMsg[i] - 1);
+      memcpy(oledMsg[i], p, n);
+      oledMsg[i][n] = '\0';
+      p = bar ? bar + 1 : p + strlen(p);
+    }
     oledDirty = true; Serial.println("OK");
   } else if (!strcmp(cmd, "H") && a) {
     uint8_t m = atoi(a) & 0x0F;

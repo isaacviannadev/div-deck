@@ -181,6 +181,10 @@ pub struct DeckConfig {
     /// another key: that profile). None = the default (top-left, 0); a negative value = off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile_key: Option<i8>,
+    /// The key that shows the AI agents on every profile (whoever needs you; tap approves a
+    /// permission, a long press refuses it). None or a negative value = off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_key: Option<i8>,
 }
 
 impl DeckConfig {
@@ -192,6 +196,14 @@ impl DeckConfig {
         match self.profile_key {
             None => Some(0),
             Some(k) if (0..15).contains(&k) => Some(k as u8),
+            _ => None,
+        }
+    }
+
+    /// The pinned agent key, if it has one (the profile key wins the same position).
+    pub fn agent_key(&self) -> Option<u8> {
+        match self.agent_key {
+            Some(k) if (0..15).contains(&k) && self.profile_key() != Some(k as u8) => Some(k as u8),
             _ => None,
         }
     }

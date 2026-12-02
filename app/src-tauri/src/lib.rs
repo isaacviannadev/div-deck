@@ -164,7 +164,7 @@ pub(crate) fn on_deck_connected(app: &AppHandle, link: &LinkInfo) {
             // an MX has no labels on its keys: switching profile behind your back makes them a guess,
             // so it starts on manual switching (the screens show what each key does: they follow the app)
             let follow_app = link.model != "mx";
-            cfg.decks.push(DeckConfig { id: link.id.clone(), name, model: link.model.clone(), profile, follow_app, flipped: false, status: Default::default(), profile_key: None });
+            cfg.decks.push(DeckConfig { id: link.id.clone(), name, model: link.model.clone(), profile, follow_app, flipped: false, status: Default::default(), profile_key: None, agent_key: None });
             let _ = cfg.save(&st.config_path);
         } else if let Some(d) = cfg.deck_mut(&link.id) {
             if d.model != link.model {
@@ -240,13 +240,17 @@ pub(crate) fn on_key(app: &AppHandle, deck: &str, key: u8, down: bool) {
     if profilekey::on_key(app, deck, key, down) {
         return;
     }
-    // AI agent keys: tap = allow, long press = deny (needs the release)
+    // AI agent keys (the deck's pinned one, or an "Agente IA" action): answered on release
     {
         let st = app.state::<AppState>();
         let action = {
             let cfg = st.config.lock().unwrap();
             let active = st.active.lock().unwrap();
-            active.get(deck).and_then(|id| cfg.profile(id)).and_then(|p| p.keys.get(key as usize)).map(|k| k.action.clone())
+            if cfg.deck(deck).and_then(|d| d.agent_key()) == Some(key) {
+                Some(Action::Agent { slot: 0 })
+            } else {
+                active.get(deck).and_then(|id| cfg.profile(id)).and_then(|p| p.keys.get(key as usize)).map(|k| k.action.clone())
+            }
         };
         if let Some(a) = action {
             if agents::on_key(app, deck, key, down, &a) {
@@ -464,8 +468,13 @@ pub(crate) fn push_deck(app: &AppHandle, id: &str) {
             st.decks.send(id, line);
         }
         let pk = cfg.deck(id).and_then(|d| d.profile_key());
+        let ak = cfg.deck(id).and_then(|d| d.agent_key());
         for (k, key) in p.keys.iter().enumerate() {
             // AI agent keys show their session (colour, project name, state)
+            if ak == Some(k as u8) {
+                send_agent_key(&st.decks, id, k as u8, 0, pro, false);
+                continue;
+            }
             if let Action::Agent { slot } = key.action {
                 if pk != Some(k as u8) {
                     send_agent_key(&st.decks, id, k as u8, slot, pro, false);
@@ -490,6 +499,8 @@ pub(crate) fn push_deck(app: &AppHandle, id: &str) {
             st.decks.send(id, "R");
         }
     }
+    // a deck that (re)connects has no OLED message: the next agent change sends it again
+    OLED_SHOWN.lock().unwrap().get_or_insert_with(HashMap::new).remove(id);
 }
 
 /// One "Agente" key: colour, and on screen decks the project name, glyph and no picture.
@@ -515,10 +526,14 @@ fn agent_keys(app: &AppHandle) -> Vec<(String, String, Vec<(u8, u8)>)> {
         .filter_map(|l| {
             let p = active.get(&l.id).and_then(|a| cfg.profile(a))?;
             let pk = cfg.deck(&l.id).and_then(|d| d.profile_key());
-            let keys: Vec<(u8, u8)> = p.keys.iter().enumerate().filter_map(|(k, key)| match key.action {
-                Action::Agent { slot } if pk != Some(k as u8) => Some((k as u8, slot)),
+            let ak = cfg.deck(&l.id).and_then(|d| d.agent_key());
+            let mut keys: Vec<(u8, u8)> = p.keys.iter().enumerate().filter_map(|(k, key)| match key.action {
+                Action::Agent { slot } if pk != Some(k as u8) && ak != Some(k as u8) => Some((k as u8, slot)),
                 _ => None,
             }).collect();
+            if let Some(ak) = ak {
+                keys.insert(0, (ak, 0));
+            }
             (!keys.is_empty()).then(|| (l.id, l.model, keys))
         })
         .collect()
@@ -529,24 +544,80 @@ pub(crate) fn has_agent_keys(app: &AppHandle) -> bool {
     !agent_keys(app).is_empty()
 }
 
-/// Redraw the agent keys. `blink` = None: every agent key after a session changed;
-/// Some(dim): only the MX keys whose session waits for a permission (the blink).
+/// Redraw the agent keys. `blink` = None: every agent key after a session changed (and the MX
+/// OLED: the permission and how to answer it); Some(dim): the 450 ms clock — MX keys whose
+/// session waits for a permission blink, and those tiles turn their label (project, "toque: SIM",
+/// "segure: NAO") every third tick. Keys held down show the press feedback and are left alone.
 pub(crate) fn refresh_agent_keys(app: &AppHandle, blink: Option<bool>) {
     let st = app.state::<AppState>();
+    let turn = blink.is_some() && agents::tick() % 3 == 0;
     for (id, model, keys) in agent_keys(app) {
         let pro = is_screen(&model);
-        if blink.is_some() && pro {
+        if blink.is_some() && pro && !turn {
             continue;
         }
+        let mut drew = false;
         for (k, slot) in &keys {
+            if agents::pressing(&id, *k) {
+                continue;
+            }
             if blink.is_some() && !agents::look(*slot).3 {
                 continue;
             }
-            send_agent_key(&st.decks, &id, *k, *slot, pro, blink == Some(true));
+            send_agent_key(&st.decks, &id, *k, *slot, pro, !pro && blink == Some(true));
+            drew = true;
         }
-        if pro {
+        if pro && drew {
             st.decks.send(&id, "R");
         }
+        if model == "mx" && blink.is_none() {
+            let ask = keys.iter().find_map(|(_, slot)| agents::asking(*slot));
+            oled_message(&st.decks, &id, ask.map(|(name, tool)| {
+                let tool: String = ascii(&tool).trim().to_uppercase().chars().take(9).collect();
+                format!("> claude: {}|{tool}?|toque SIM  segure NAO", ascii(&name).trim())
+            }));
+        }
+    }
+}
+
+static OLED_SHOWN: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+
+/// The MX OLED's message (firmware 1.2.6+: "M l1|l2|l3", a bare "M" clears it). Sent on change only.
+fn oled_message(decks: &Decks, id: &str, msg: Option<String>) {
+    let mut g = OLED_SHOWN.lock().unwrap();
+    let shown = g.get_or_insert_with(HashMap::new);
+    let want = msg.unwrap_or_default();
+    if shown.get(id).map(String::as_str).unwrap_or("") == want {
+        return;
+    }
+    decks.send(id, if want.is_empty() { "M".to_string() } else { format!("M {want}") });
+    shown.insert(id.to_string(), want);
+}
+
+/// What a held agent key shows: Some(true) "release = allow" (green), Some(false) "release =
+/// refuse" (red, after 0.6 s), None = back to normal (the press colour from the settings).
+pub(crate) fn agent_feedback(app: &AppHandle, deck: &str, key: u8, mode: Option<bool>) {
+    let st = app.state::<AppState>();
+    let (model, press) = {
+        let cfg = st.config.lock().unwrap();
+        (cfg.deck(deck).map(|d| d.model.clone()).unwrap_or_default(), cfg.press_color.clone())
+    };
+    let pro = is_screen(&model);
+    let Some(allow) = mode else {
+        st.decks.send(deck, format!("P {press}"));
+        return;
+    };
+    let (color, glyph, label, big) = if allow { ("30d158", "SIM", "solte = aprova", "APROVA") } else { ("ff453a", "NAO", "solte = recusa", "RECUSA") };
+    // held keys are drawn in the press colour: it carries the feedback
+    st.decks.send(deck, format!("P {color}"));
+    st.decks.send(deck, format!("L {key} {color}"));
+    if pro {
+        st.decks.send(deck, format!("T {key} {label}"));
+        st.decks.send(deck, format!("G {key} txt {glyph}"));
+        st.decks.send(deck, "R");
+    } else if model == "mx" {
+        let hint = if allow { "segure p/ recusar" } else { "" };
+        oled_message(&st.decks, deck, Some(format!("> solte para|{big}|{hint}")));
     }
 }
 
@@ -702,6 +773,7 @@ fn update_deck(app: AppHandle, st: tauri::State<AppState>, deck: DeckConfig) -> 
         d.flipped = deck.flipped;
         d.status = deck.status.clone();
         d.profile_key = deck.profile_key;
+        d.agent_key = deck.agent_key;
         cfg.save(&st.config_path).map_err(|e| e.to_string())?;
     }
     if refollow {
@@ -1139,7 +1211,7 @@ pub fn run() {
             spawn_front_app_watcher(app.handle().clone());
             rest::spawn(app.handle().clone());
             agents::spawn(app.handle().clone());
-            // MX: a key whose session waits for a permission blinks amber
+            // a key whose session waits for a permission blinks amber (MX) / turns its label (screens)
             {
                 let app = app.handle().clone();
                 thread::spawn(move || {

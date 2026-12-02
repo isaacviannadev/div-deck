@@ -540,3 +540,24 @@ button.device:hover { background: var(--fill); }
 .agent-txt b { font-size: 12px; font-weight: 600; }
 .agent-txt small { font-size: 11px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .agent-btns { display: flex; gap: 4px; }
+.agent-how { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; width: 100%; }
+.agent-states { display: flex; flex-wrap: wrap; gap: 6px; }
+.agent-states .st { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--text-2); }
+.agent-states .st::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.agent-states .working::before { background: #2a6cff; }
+.agent-states .waiting::before { background: #ffb020; }
+.agent-states .done::before { background: #30d158; }
+.agent-states .error::before { background: #ff453a; }
+.agent-how-title { margin: 4px 0 0; font-size: 12px; font-weight: 600; color: var(--text); }
+.agent-gestures { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.agent-gestures .g { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 6px; border-radius: 10px;
+  border: 1.5px solid; font-size: 12px; text-align: center; }
+.agent-gestures .g b { font-size: 13px; }
+.agent-gestures .g span { font-size: 15px; font-weight: 700; letter-spacing: .02em; }
+.agent-gestures .yes { border-color: #30d158; background: rgba(48,209,88,.10); }
+.agent-gestures .yes span { color: #30d158; }
+.agent-gestures .no { border-color: #ff453a; background: rgba(255,69,58,.10); }
+.agent-gestures .no span { color: #ff453a; }
+.agent-info { align-items: stretch; }
+.agent-info > .key.big { align-self: center; }
+.agent-info > h3 { align-self: center; }

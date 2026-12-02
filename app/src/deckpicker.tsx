@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, fwOlder, fwUpdate, isScreen, modelName, profileKeyOf, type DeckInfo, type FirmwareProgress, type Profile, type StatusBar } from "./api";
+import { api, agentKeyOf, fwOlder, fwUpdate, isScreen, modelName, profileKeyOf, type DeckInfo, type FirmwareProgress, type Profile, type StatusBar } from "./api";
 import { OledPreview } from "./components";
 import { toast } from "./feedback";
 import { Icon, Toggle } from "./ui";
@@ -187,6 +187,8 @@ export function DeckCascader({ decks, deck, profiles, onSelect, onChange, onForg
                   <Toggle label="Tecla de perfil (canto superior esquerdo)" checked={profileKeyOf(deck) != null} onChange={(v) => onChange({ profileKey: v ? 0 : -1 })} />
                   <small className="deck-meta">Toque: próximo perfil. Segure: mostra as teclas na tela. Segure e aperte outra tecla: vai para aquele perfil.</small>
                 </>}
+                <Toggle label="Tecla do agente IA (canto inferior direito)" checked={agentKeyOf(deck) != null} onChange={(v) => onChange({ agentKey: v ? 14 : -1 })} />
+                <small className="deck-meta">Igual em todos os perfis. Mostra o Claude Code: toque aprova um pedido, segure 1 s para recusar.</small>
                 <button className={`cascade-row sub ${level === 3 ? "on" : ""}`} onClick={() => setLevel(3)}>
                   <span className="device-text"><strong>{statusName}</strong><small>{statusSum}</small></span>
                   <Icon name="next" size={10} className="cascade-arrow" />

@@ -98,11 +98,17 @@ export interface DeckSettings {
   status: StatusBar;
   /** MX: key that switches profiles (absent = top-left, 0; negative = off). */
   profileKey?: number;
+  /** The key that shows the AI agents on every profile (absent or negative = off). */
+  agentKey?: number;
 }
 
 /** The MX's profile key, if it has one. */
 export const profileKeyOf = (d: DeckSettings | null | undefined): number | null =>
   d && d.model === "mx" ? (d.profileKey == null ? 0 : d.profileKey >= 0 && d.profileKey < 15 ? d.profileKey : null) : null;
+
+/** The deck's pinned agent key, if it has one (the MX profile key wins the same position). */
+export const agentKeyOf = (d: DeckSettings | null | undefined): number | null =>
+  d && d.agentKey != null && d.agentKey >= 0 && d.agentKey < 15 && d.agentKey !== profileKeyOf(d) ? d.agentKey : null;
 
 export interface StatusBar { show: boolean; time: boolean; date: boolean; profile: boolean; }
 
@@ -264,7 +270,7 @@ const mock = (() => {
   let decks: DeckInfo[] = [
     { id: "port-cu-usbserial-0001", name: "DIV Deck MX", model: "mx", profile: config.baseProfile, followApp: true, flipped: false, status: { show: true, time: true, date: true, profile: true },
       connected: true, port: "/dev/cu.usbserial-0001", firmware: "1.0.0", firmwareLatest: "1.2.5", active: config.baseProfile },
-    { id: "pro-30edab12cd34", name: "DIV Deck Touch", model: "pro", profile: config.baseProfile, followApp: false, flipped: false, status: { show: true, time: true, date: true, profile: true },
+    { id: "pro-30edab12cd34", name: "DIV Deck Touch", model: "pro", profile: config.baseProfile, followApp: false, flipped: false, agentKey: 14, status: { show: true, time: true, date: true, profile: true },
       connected: true, port: "/dev/cu.usbmodem101", firmware: "0.2.0", firmwareLatest: "0.7.6", active: config.baseProfile },
     { id: "pro43-a1b2c3d4e5f6", name: "DIV Deck Pro", model: "pro43", profile: config.baseProfile, followApp: false, flipped: false, status: { show: true, time: true, date: true, profile: true },
       connected: true, port: "/dev/cu.usbmodem201", firmware: "0.1.0", firmwareLatest: null, active: config.baseProfile },

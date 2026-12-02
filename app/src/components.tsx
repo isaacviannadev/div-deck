@@ -194,8 +194,8 @@ export function FaceTile({ k, profiles, bg = "000000", glass = false }: { k: Key
   return <canvas ref={ref} className="face" width={FACE_W * 3} height={FACE_H * 3} />;
 }
 
-export function Deck({ model = "mx", profileKey = null, profile, profiles, selected, pressed, pressColor, onSelect, onMove }: {
-  model?: DeckModel; profileKey?: number | null; profile: Profile; profiles: Profile[]; selected: number; pressed: Set<number>; pressColor: string;
+export function Deck({ model = "mx", profileKey = null, agentKey = null, profile, profiles, selected, pressed, pressColor, onSelect, onMove }: {
+  model?: DeckModel; profileKey?: number | null; agentKey?: number | null; profile: Profile; profiles: Profile[]; selected: number; pressed: Set<number>; pressColor: string;
   onSelect: (k: number) => void; onMove?: (from: number, to: number) => void;
 }) {
   // drag to reorder (pointer events: HTML5 drag-and-drop is unreliable inside the Tauri webview)
@@ -249,6 +249,10 @@ export function Deck({ model = "mx", profileKey = null, profile, profiles, selec
                 <span className="led" style={{ ["--led" as string]: "#ffffff" }} />
                 <span className="key-glyph"><Icon name="layers" size={22} /></span>
                 <span className="key-label">Perfil</span>
+              </> : i === agentKey ? <>
+                <span className="led" style={{ ["--led" as string]: "#ffb020" }} />
+                <span className="key-glyph"><Icon name="bot" size={22} /></span>
+                <span className="key-label">Agente</span>
               </> : isScreen(model) ? <FaceTile k={k} profiles={profiles} bg={profileBg(profile)} glass={model === "pro43"} /> : <>
                 <span className="led" />
                 <span className="key-glyph">
@@ -601,7 +605,28 @@ function ActionFields({ a, profiles, onChange, autoLabel, inStep = false }: {
 const AGENT_STATE: Record<AgentState, string> = { idle: "Parada", working: "Trabalhando", waiting: "Esperando você", done: "Terminou", error: "Erro" };
 
 /** "Agente IA": which session the key shows, the Claude Code integration switch and the live sessions. */
-function AgentFields({ a, onChange }: { a: Extract<Action, { type: "agent" }>; onChange: (a: Action, label?: string) => void }) {
+/** How an agent key answers: the same words the deck shows. */
+function AgentHowTo() {
+  return (
+    <div className="agent-how">
+      <div className="agent-states">
+        <span className="st working">Trabalhando</span>
+        <span className="st waiting">Esperando você</span>
+        <span className="st done">Terminou</span>
+        <span className="st error">Erro</span>
+      </div>
+      <p className="agent-how-title">Quando o Claude pede permissão, a tecla fica âmbar:</p>
+      <div className="agent-gestures">
+        <div className="g yes"><b>Toque</b><span>Aprova</span></div>
+        <div className="g no"><b>Segure 1 s</b><span>Recusa</span></div>
+      </div>
+      <p className="hint">Ao apertar, a tecla mostra o que vai acontecer quando soltar: fica <b>verde (SIM)</b> e, se continuar segurando, <b>vermelha (NÃO)</b>. No Touch e no Pro o nome da tecla alterna entre o projeto, “toque: SIM” e “segure: NÃO”; no MX a tela OLED mostra o pedido. Sem resposta em 25 s, o pedido volta para o terminal.</p>
+    </div>
+  );
+}
+
+/** Claude Code on/off and the open sessions, with Aprovar / Recusar. */
+function AgentLive() {
   const [st, setSt] = useState<AgentsStatus | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -614,6 +639,32 @@ function AgentFields({ a, onChange }: { a: Extract<Action, { type: "agent" }>; o
     api.agentsInstall(on).then(setSt).catch((e) => toast.error("Não foi possível alterar o Claude Code", { description: String(e) })).finally(() => setBusy(false));
   };
   return (
+    <div className="agent-box">
+      <Toggle label="Claude Code ligado ao DIV Deck" checked={!!st?.installed} onChange={(v) => !busy && toggle(v)} />
+      <small className="hint">{st?.installed ? "Novas sessões do Claude Code já aparecem aqui." : `Instala os avisos (hooks) do Claude Code em ${st?.settingsPath ?? "~/.claude/settings.json"}. Os seus outros ajustes ficam como estão.`}</small>
+      {st?.installed && (
+        <ul className="agent-list">
+          {st.sessions.length === 0 && <li className="hint">Nenhuma sessão aberta. Abra o Claude Code num projeto.</li>}
+          {st.sessions.map((s, i) => (
+            <li key={s.id} className={`agent-row ${s.state}`}>
+              <span className="agent-dot" />
+              <span className="agent-txt"><b>{i + 1}. {s.name}</b><small>{s.asking ?? AGENT_STATE[s.state]}</small></span>
+              {s.asking && (
+                <span className="agent-btns">
+                  <button className="btn small primary" onClick={() => api.agentsAnswer(s.id, true)}>Aprovar</button>
+                  <button className="btn small" onClick={() => api.agentsAnswer(s.id, false)}>Recusar</button>
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function AgentFields({ a, onChange }: { a: Extract<Action, { type: "agent" }>; onChange: (a: Action, label?: string) => void }) {
+  return (
     <>
       <div className="field">
         <label>Mostra</label>
@@ -622,29 +673,23 @@ function AgentFields({ a, onChange }: { a: Extract<Action, { type: "agent" }>; o
           {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => <option key={n} value={n}>Sessão {n}</option>)}
         </select>
       </div>
-      <p className="hint">Azul: trabalhando · âmbar: esperando você · verde: terminou · vermelho: erro. Quando o Claude pede permissão, <b>toque</b> para aprovar e <b>segure</b> para recusar.</p>
-      <div className="agent-box">
-        <Toggle label="Claude Code ligado ao DIV Deck" checked={!!st?.installed} onChange={(v) => !busy && toggle(v)} />
-        <small className="hint">{st?.installed ? "Novas sessões do Claude Code já aparecem aqui." : `Instala os avisos (hooks) do Claude Code em ${st?.settingsPath ?? "~/.claude/settings.json"}. Os seus outros ajustes ficam como estão.`}</small>
-        {st?.installed && (
-          <ul className="agent-list">
-            {st.sessions.length === 0 && <li className="hint">Nenhuma sessão aberta. Abra o Claude Code num projeto.</li>}
-            {st.sessions.map((s, i) => (
-              <li key={s.id} className={`agent-row ${s.state}`}>
-                <span className="agent-dot" />
-                <span className="agent-txt"><b>{i + 1}. {s.name}</b><small>{s.asking ?? AGENT_STATE[s.state]}</small></span>
-                {s.asking && (
-                  <span className="agent-btns">
-                    <button className="btn small primary" onClick={() => api.agentsAnswer(s.id, true)}>Aprovar</button>
-                    <button className="btn small" onClick={() => api.agentsAnswer(s.id, false)}>Recusar</button>
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+      <AgentHowTo />
+      <AgentLive />
     </>
+  );
+}
+
+/** Inspector for the deck's pinned agent key (same on every profile). */
+export function AgentKeyInfo({ model }: { model: string }) {
+  return (
+    <div className="pk-info agent-info">
+      <div className="key big"><span className="led" style={{ ["--led" as string]: "#ffb020" }} /><span className="key-glyph"><Icon name="bot" size={30} /></span><span className="key-label">Agente</span></div>
+      <h3>Tecla do agente</h3>
+      <p>Igual em todos os perfis: a troca automática de perfil não mexe nela. Mostra a sessão do Claude Code que mais precisa de você.</p>
+      <AgentHowTo />
+      <AgentLive />
+      <p className="hint">Para usar esta posição como uma tecla normal, desligue "Tecla do agente" no menu do {model === "mx" ? "deck" : "dispositivo"}.</p>
+    </div>
   );
 }
 

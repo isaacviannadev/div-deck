@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, checkForUpdate, isScreen, profileKeyOf, isTauri, isWindows, lockedApps, presetOwner, type UpdateInfo, type AppStateDto, type Config, type DeckInfo, type KeyConfig, type Profile } from "./api";
-import { AppPicker, Deck, KeyEditor, ProfileBackground, ProfileKeyInfo } from "./components";
+import { api, agentKeyOf, checkForUpdate, isScreen, profileKeyOf, isTauri, isWindows, lockedApps, presetOwner, type UpdateInfo, type AppStateDto, type Config, type DeckInfo, type KeyConfig, type Profile } from "./api";
+import { AppPicker, Deck, KeyEditor, ProfileBackground, ProfileKeyInfo, AgentKeyInfo } from "./components";
 import { DeckCascader } from "./deckpicker";
 import { AppIcon, Icon, Toggle, appName, useApps } from "./ui";
 import { profileBg, syncTileIcons } from "./tileIcons";
@@ -278,7 +278,7 @@ function Main({ initial }: { initial: AppStateDto }) {
     if (!deck) return;
     const next = { ...deck, ...patch };
     setDecks((ds) => ds.map((d) => (d.id === deck.id ? next : d)));
-    api.updateDeck({ id: next.id, name: next.name, model: next.model, profile: next.profile, followApp: next.followApp, flipped: next.flipped, status: next.status, profileKey: next.profileKey });
+    api.updateDeck({ id: next.id, name: next.name, model: next.model, profile: next.profile, followApp: next.followApp, flipped: next.flipped, status: next.status, profileKey: next.profileKey, agentKey: next.agentKey });
   };
   const addProfile = () => {
     const p: Profile = { id: uid(), name: `Perfil ${config.profiles.length + 1}`, apps: [], keys: Array.from({ length: 15 }, () => ({ label: "", color: "1c1f26", action: { type: "none" } })) };
@@ -454,7 +454,7 @@ function Main({ initial }: { initial: AppStateDto }) {
         )}
 
         <div className="stage" data-tauri-drag-region>
-          <Deck model={deck?.model ?? "mx"} profileKey={profileKeyOf(deck)} profile={profile} profiles={config.profiles} selected={selected} pressed={pressed} pressColor={config.pressColor} onSelect={setSelected}
+          <Deck model={deck?.model ?? "mx"} profileKey={profileKeyOf(deck)} agentKey={agentKeyOf(deck)} profile={profile} profiles={config.profiles} selected={selected} pressed={pressed} pressColor={config.pressColor} onSelect={setSelected}
             onMove={(from, to) => {
               updateProfile((p) => {
                 const keys = [...p.keys];
@@ -476,7 +476,7 @@ function Main({ initial }: { initial: AppStateDto }) {
       {/* ------------------------------------------------ inspector */}
       <aside className="panel">
         <div className="panel-top" data-tauri-drag-region />
-        {profileKeyOf(deck) === selected ? <ProfileKeyInfo /> : <KeyEditor key={`${profile.id}-${selected}`} model={deck?.model ?? "mx"} index={selected} value={profile.keys[selected]} profiles={config.profiles}
+        {profileKeyOf(deck) === selected ? <ProfileKeyInfo /> : agentKeyOf(deck) === selected ? <AgentKeyInfo model={deck?.model ?? "mx"} /> : <KeyEditor key={`${profile.id}-${selected}`} model={deck?.model ?? "mx"} index={selected} value={profile.keys[selected]} profiles={config.profiles}
           pressColor={config.pressColor} bg={profileBg(profile)}
           onChange={updateKey}
           onPreviewColor={(c) => deck && api.previewLed(deck.id, selected, c)}
