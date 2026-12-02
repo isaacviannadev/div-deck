@@ -150,9 +150,10 @@ const KEY_GLYPH: Record<string, string> = {
   Return: "↩", Space: "Espaço", Tab: "⇥", Escape: "esc", Backspace: "⌫", Delete: "⌦",
   Left: "←", Right: "→", Up: "↑", Down: "↓", Home: "↖", End: "↘", PageUp: "⇞", PageDown: "⇟",
 };
+// declared before MODS: MODS reads it while the module loads (on Windows it was still undefined)
+const WIN_MOD: Record<string, string> = { ctrl: "Ctrl", alt: "Alt", shift: "Shift", cmd: "Ctrl" };
 export const MODS = (isWindows ? ["ctrl", "alt", "shift"] : MOD_ORDER).map((m) => ({ id: m, glyph: isWindows ? WIN_MOD[m] : MOD_GLYPH[m] }));
 
-const WIN_MOD: Record<string, string> = { ctrl: "Ctrl", alt: "Alt", shift: "Shift", cmd: "Ctrl" };
 export function formatShortcut(mods: string[], key: string) {
   if (isWindows) {
     const m = [...new Set(MOD_ORDER.filter((x) => mods.includes(x)).map((x) => WIN_MOD[x]))];
