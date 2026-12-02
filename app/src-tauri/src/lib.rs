@@ -1221,6 +1221,11 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_dialog::init())
         .on_menu_event(|app, e| on_app_menu(app, e.id.as_ref()))
+        // each window's page load in the log: a window that stays blank shows whether the page ever loaded
+        .on_page_load(|w, p| {
+            let ev = match p.event() { tauri::webview::PageLoadEvent::Started => "loading", tauri::webview::PageLoadEvent::Finished => "loaded" };
+            log(format!("page {ev}: {} {}", w.label(), p.url()));
+        })
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
         .setup(|app| {
             log(format!("start {} ({})", app.package_info().version, std::env::consts::OS));
@@ -1256,6 +1261,9 @@ pub fn run() {
             if let Some(w) = app.get_webview_window("main") {
                 let m = build_win_menu(app)?;
                 w.set_menu(m)?;
+                log(format!("main window: url {:?}, size {:?}", w.url().map(|u| u.to_string()), w.inner_size().ok()));
+            } else {
+                log("main window: missing");
             }
             // tray menu: same ids as the app menu, handled by on_app_menu
             let show = MenuItem::with_id(app, "show", "Abrir DIV Deck", true, None::<&str>)?;
