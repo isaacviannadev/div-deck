@@ -11,6 +11,7 @@ mod recorder;
 mod presets;
 mod presets_v1;
 mod serial;
+mod usbdriver;
 
 use config::{Action, Config, DeckConfig, MediaKey};
 use serde::Serialize;
@@ -1324,6 +1325,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_state,
             ui_log,
+            usbdriver::usb_driver_state,
+            usbdriver::usb_driver_install,
             save_config,
             icons_missing,
             put_icon,

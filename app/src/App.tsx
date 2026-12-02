@@ -62,6 +62,29 @@ function Main({ initial }: { initial: AppStateDto }) {
     const t = setTimeout(() => { syncTileIcons(saved, apps, proConnected).catch(() => {}); }, 400);
     return () => clearTimeout(t);
   }, [saved, apps, proConnected]);
+  // Windows: an MX whose USB chip has no driver never shows up -> offer to install the one the app ships
+  const mxConnected = decks.some((d) => d.connected && d.model === "mx");
+  useEffect(() => {
+    if (!isWindows || !isTauri || mxConnected) return;
+    let shown = false;
+    const check = () => api.usbDriverState().then((s) => {
+      if (!s.missing || shown) return;
+      shown = true;
+      toast.info("O Windows ainda não tem o driver USB do DIV Deck MX", {
+        description: "Sem ele o MX não aparece. O driver vem com o app: o Windows pede uma confirmação.",
+        duration: 600000,
+        action: { label: "Instalar driver", onClick: () => {
+          api.usbDriverInstall()
+            .then((r) => r.missing ? toast.error("O driver não ficou ativo", { description: "Desligue e ligue o MX no USB." }) : toast.success("Driver instalado", { description: "O MX aparece em alguns segundos." }))
+            .catch((e) => toast.error("Driver não instalado", { description: String(e) }))
+            .finally(() => { shown = false; });
+        } },
+      });
+    }).catch(() => {});
+    check();
+    const t = setInterval(check, 15000);
+    return () => clearInterval(t);
+  }, [mxConnected]);
   /** Deck being configured (LED previews, "Gravar no deck", profile choice go to it). */
   const [deckId, setDeckId] = useState<string | null>(pickDeckId(initial.decks, [], null));
   const deck = decks.find((d) => d.id === deckId) ?? decks[0] ?? null;

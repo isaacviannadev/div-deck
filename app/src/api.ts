@@ -213,6 +213,9 @@ export const api = {
   agentsStatus: () => call<AgentsStatus>("agents_status"),
   agentsInstall: (enable: boolean) => call<AgentsStatus>("agents_install", { enable }),
   agentsAnswer: (session: string, allow: boolean) => call<void>("agents_answer", { session, allow }),
+  /** Windows: a DIV Deck MX (CP210x USB chip) is plugged in without a working driver. */
+  usbDriverState: () => call<{ missing: boolean }>("usb_driver_state"),
+  usbDriverInstall: () => call<{ missing: boolean }>("usb_driver_install"),
   onAgents: (cb: (s: AgentsStatus) => void) => on("agents://status", cb),
   onFirmware: (cb: (p: FirmwareProgress) => void) => on("deck://firmware", cb),
   onEvent: <T,>(event: string, cb: (payload: T) => void) => on<T>(event, cb),
