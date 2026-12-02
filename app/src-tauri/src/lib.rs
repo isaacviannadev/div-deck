@@ -1,4 +1,5 @@
 mod actions;
+mod agents;
 mod apps;
 mod config;
 mod firmware;
@@ -239,6 +240,20 @@ pub(crate) fn on_key(app: &AppHandle, deck: &str, key: u8, down: bool) {
     if profilekey::on_key(app, deck, key, down) {
         return;
     }
+    // AI agent keys: tap = allow, long press = deny (needs the release)
+    {
+        let st = app.state::<AppState>();
+        let action = {
+            let cfg = st.config.lock().unwrap();
+            let active = st.active.lock().unwrap();
+            active.get(deck).and_then(|id| cfg.profile(id)).and_then(|p| p.keys.get(key as usize)).map(|k| k.action.clone())
+        };
+        if let Some(a) = action {
+            if agents::on_key(app, deck, key, down, &a) {
+                return;
+            }
+        }
+    }
     if !down {
         return;
     }
@@ -381,6 +396,7 @@ fn pro_glyph(a: &Action, cfg: &Config) -> String {
         Action::Wait { .. } => "none".into(),
         Action::Key { key, .. } | Action::KeyEvent { key, .. } => format!("txt {}", ascii(&key_label(key))),
         Action::Mouse { .. } => "txt Clk".into(),
+        Action::Agent { slot } => agents::look(*slot).2,
         Action::ChangeHost { targets, host, .. } => {
             let h = targets.first().map(|t| t.host).unwrap_or(*host);
             format!("txt PC{h}")
@@ -449,6 +465,13 @@ pub(crate) fn push_deck(app: &AppHandle, id: &str) {
         }
         let pk = cfg.deck(id).and_then(|d| d.profile_key());
         for (k, key) in p.keys.iter().enumerate() {
+            // AI agent keys show their session (colour, project name, state)
+            if let Action::Agent { slot } = key.action {
+                if pk != Some(k as u8) {
+                    send_agent_key(&st.decks, id, k as u8, slot, pro, false);
+                    continue;
+                }
+            }
             // the MX's profile key is always white, whatever the profile has there
             let color = if pk == Some(k as u8) { "ffffff" } else { key.color.as_str() };
             st.decks.send(id, format!("L {k} {color}"));
@@ -465,6 +488,64 @@ pub(crate) fn push_deck(app: &AppHandle, id: &str) {
         st.decks.send(id, format!("N {}", ascii(&p.name)));
         if pro {
             st.decks.send(id, "R");
+        }
+    }
+}
+
+/// One "Agente" key: colour, and on screen decks the project name, glyph and no picture.
+/// `dim` = the off phase of the MX blink while a session waits for a permission.
+fn send_agent_key(decks: &Decks, id: &str, k: u8, slot: u8, pro: bool, dim: bool) {
+    let (color, label, glyph, _) = agents::look(slot);
+    decks.send(id, format!("L {k} {}", if dim { "3a2a08" } else { color.as_str() }));
+    if pro {
+        decks.send(id, format!("T {k} {}", ascii(&label).trim()));
+        decks.send(id, format!("G {k} {glyph}"));
+        decks.send(id, format!("IH {k} -"));
+    }
+}
+
+/// Agent keys on the profile each connected deck shows now: (deck, model, [(key, slot)]).
+fn agent_keys(app: &AppHandle) -> Vec<(String, String, Vec<(u8, u8)>)> {
+    let st = app.state::<AppState>();
+    let cfg = st.config.lock().unwrap();
+    let active = st.active.lock().unwrap();
+    st.decks
+        .connected()
+        .into_iter()
+        .filter_map(|l| {
+            let p = active.get(&l.id).and_then(|a| cfg.profile(a))?;
+            let pk = cfg.deck(&l.id).and_then(|d| d.profile_key());
+            let keys: Vec<(u8, u8)> = p.keys.iter().enumerate().filter_map(|(k, key)| match key.action {
+                Action::Agent { slot } if pk != Some(k as u8) => Some((k as u8, slot)),
+                _ => None,
+            }).collect();
+            (!keys.is_empty()).then(|| (l.id, l.model, keys))
+        })
+        .collect()
+}
+
+/// Some connected deck shows an "Agente" key right now (then a permission waits for the deck).
+pub(crate) fn has_agent_keys(app: &AppHandle) -> bool {
+    !agent_keys(app).is_empty()
+}
+
+/// Redraw the agent keys. `blink` = None: every agent key after a session changed;
+/// Some(dim): only the MX keys whose session waits for a permission (the blink).
+pub(crate) fn refresh_agent_keys(app: &AppHandle, blink: Option<bool>) {
+    let st = app.state::<AppState>();
+    for (id, model, keys) in agent_keys(app) {
+        let pro = is_screen(&model);
+        if blink.is_some() && pro {
+            continue;
+        }
+        for (k, slot) in &keys {
+            if blink.is_some() && !agents::look(*slot).3 {
+                continue;
+            }
+            send_agent_key(&st.decks, &id, *k, *slot, pro, blink == Some(true));
+        }
+        if pro {
+            st.decks.send(&id, "R");
         }
     }
 }
@@ -1057,6 +1138,19 @@ pub fn run() {
             serial::spawn(app.handle().clone(), decks.clone());
             spawn_front_app_watcher(app.handle().clone());
             rest::spawn(app.handle().clone());
+            agents::spawn(app.handle().clone());
+            // MX: a key whose session waits for a permission blinks amber
+            {
+                let app = app.handle().clone();
+                thread::spawn(move || {
+                    let mut phase = false;
+                    loop {
+                        thread::sleep(Duration::from_millis(450));
+                        phase = !phase;
+                        refresh_agent_keys(&app, Some(phase));
+                    }
+                });
+            }
             // keep the Pro status-bar / MX OLED clock right (the decks count on their own in between)
             std::thread::spawn(move || loop {
                 std::thread::sleep(std::time::Duration::from_secs(300));
@@ -1106,6 +1200,9 @@ pub fn run() {
             open_input_settings,
             logi_devices,
             firmware::firmware_update,
+            agents::agents_status,
+            agents::agents_install,
+            agents::agents_answer,
         ])
         .build(tauri::generate_context!())
         .expect("error while building DIV Deck");

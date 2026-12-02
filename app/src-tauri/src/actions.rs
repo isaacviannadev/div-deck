@@ -77,7 +77,7 @@ const STEP_GAP: Duration = Duration::from_millis(60);
 
 fn run_at(action: &Action, depth: u8) -> Result<(), String> {
     match action {
-        Action::None | Action::SwitchProfile { .. } => Ok(()), // profile switch is handled by the caller
+        Action::None | Action::SwitchProfile { .. } | Action::Agent { .. } => Ok(()), // handled by the caller
         Action::OpenApp { path, name } => open_app(path, name),
         Action::OpenUrl { url } => open_url(url),
         Action::Shell { command } => shell(command),

@@ -81,6 +81,12 @@ pub enum Action {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         devices: Vec<String>,
     },
+    /// A Claude Code session on the key (see agents.rs): 0 = whoever needs you, 1.. = by start order.
+    /// Tap answers "allow" to a pending permission, a long press "deny".
+    Agent {
+        #[serde(default)]
+        slot: u8,
+    },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]

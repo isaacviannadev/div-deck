@@ -19,7 +19,13 @@ export type Action =
   | { type: "key"; key: string; holdMs: number; repeat: number; gapMs: number }
   | { type: "keyEvent"; key: string; down: boolean }
   | { type: "mouse"; button: "left" | "right" | "middle"; down?: boolean }
-  | { type: "changeHost"; targets: HostTarget[]; host?: number; devices?: string[] };
+  | { type: "changeHost"; targets: HostTarget[]; host?: number; devices?: string[] }
+  /** A Claude Code session on the key: 0 = whoever needs you, 1.. = by start order. */
+  | { type: "agent"; slot: number };
+
+export type AgentState = "idle" | "working" | "waiting" | "done" | "error";
+export interface AgentSession { id: string; name: string; cwd: string; state: AgentState; seconds: number; asking: string | null }
+export interface AgentsStatus { installed: boolean; settingsPath: string; sessions: AgentSession[] }
 
 /** Easy-Switch: this device goes to this computer channel (1-3). */
 export interface HostTarget { device: string; host: number }
@@ -197,6 +203,10 @@ export const api = {
 
   onDecks: (cb: (d: DeckInfo[]) => void) => on("deck://decks", cb),
   firmwareUpdate: (deck: string) => call<string>("firmware_update", { deck }),
+  agentsStatus: () => call<AgentsStatus>("agents_status"),
+  agentsInstall: (enable: boolean) => call<AgentsStatus>("agents_install", { enable }),
+  agentsAnswer: (session: string, allow: boolean) => call<void>("agents_answer", { session, allow }),
+  onAgents: (cb: (s: AgentsStatus) => void) => on("agents://status", cb),
   onFirmware: (cb: (p: FirmwareProgress) => void) => on("deck://firmware", cb),
   onEvent: <T,>(event: string, cb: (payload: T) => void) => on<T>(event, cb),
   showMain: () => call<void>("show_main_window"),
@@ -260,6 +270,14 @@ const mock = (() => {
       connected: true, port: "/dev/cu.usbmodem201", firmware: "0.1.0", firmwareLatest: null, active: config.baseProfile },
   ];
   const pushDecks = () => emit("deck://decks", structuredClone(decks));
+  let agents: AgentsStatus = {
+    installed: false, settingsPath: "~/.claude/settings.json",
+    sessions: [
+      { id: "s1", name: "div-deck", cwd: "~/Projects/div-deck", state: "waiting", seconds: 12, asking: "Bash: npm test" },
+      { id: "s2", name: "site", cwd: "~/Projects/site", state: "working", seconds: 95, asking: null },
+      { id: "s3", name: "api", cwd: "~/Projects/api", state: "done", seconds: 40, asking: null },
+    ],
+  };
   const ids: Record<string, string> = {
     "Visual Studio Code": "com.microsoft.VSCode", Cursor: "com.todesktop.230313mzl4w4u92", Figma: "com.figma.Desktop",
     Discord: "com.hnc.Discord", Steam: "com.valvesoftware.steam", ChatGPT: "com.openai.chat", Claude: "com.anthropic.claudefordesktop",
@@ -297,6 +315,16 @@ const mock = (() => {
         }
         case "request_accessibility":
           return true;
+        case "agents_status":
+          return structuredClone(agents);
+        case "agents_install":
+          agents = { ...agents, installed: !!args!.enable };
+          emit("agents://status", structuredClone(agents));
+          return structuredClone(agents);
+        case "agents_answer":
+          agents = { ...agents, sessions: agents.sessions.map((s) => (s.id === args!.session ? { ...s, state: "working", asking: null } : s)) };
+          emit("agents://status", structuredClone(agents));
+          return;
         case "firmware_update": {
           const id = args!.deck as string;
           const d = decks.find((x) => x.id === id);

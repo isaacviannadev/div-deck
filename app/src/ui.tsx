@@ -45,6 +45,7 @@ const P: Record<string, ReactNode> = {
   key: <><rect x="5" y="5" width="14" height="14" rx="3" /><path d="M9.5 15.5V9l5 6.5V9" /></>,
   mouse: <><rect x="7" y="3.5" width="10" height="17" rx="5" /><path d="M12 3.5V9" /></>,
   swap: <><path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5" /></>,
+  bot: <><rect x="5" y="8" width="14" height="11" rx="3" /><path d="M12 4.5V8M9.5 13.2h.01M14.5 13.2h.01M3 13v2M21 13v2" /></>,
 };
 export type IconName = keyof typeof P;
 
@@ -68,6 +69,7 @@ export const ACTION_TYPES: { type: ActionType; label: string; icon: IconName }[]
   { type: "switchProfile", label: "Perfil", icon: "layers" },
   { type: "sequence", label: "Sequência", icon: "steps" },
   { type: "changeHost", label: "Trocar PC", icon: "swap" },
+  { type: "agent", label: "Agente IA", icon: "bot" },
   { type: "none", label: "Nenhuma", icon: "dot" },
 ];
 
@@ -112,6 +114,7 @@ export function defaultAction(type: ActionType, profiles: Profile[]): Action {
     case "keyEvent": return { type, key: "", down: true };
     case "mouse": return { type, button: "left" };
     case "changeHost": return { type, targets: [] };
+    case "agent": return { type, slot: 0 };
   }
 }
 
@@ -202,6 +205,7 @@ export function actionSummary(a: Action, profiles: Profile[]): string {
       if (!t.length) return "Escolha os canais";
       return t.map((x) => `${x.device ? shortDevice(x.device) : "Todos"} → ${x.host}`).join(", ");
     }
+    case "agent": return a.slot ? `Sessão ${a.slot} do Claude Code` : "Quem precisa de você";
     case "sequence": return a.steps.length ? `${a.steps.length} passo${a.steps.length > 1 ? "s" : ""}: ${a.steps.filter((x) => x.type !== "wait").map((x) => actionSummary(x, profiles)).slice(0, 2).join(", ")}` : "Sequência vazia";
   }
 }

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { COLS, api, isScreen, isWindows, type Action, type AppInfo, type DeckModel, type KeyConfig, type KeyIcon, type LogiDevice, type MacroState, type Profile } from "./api";
+import { COLS, api, isScreen, isWindows, type Action, type AgentState, type AgentsStatus, type AppInfo, type DeckModel, type KeyConfig, type KeyIcon, type LogiDevice, type MacroState, type Profile } from "./api";
 import { EMOJI, FACE_H, FACE_W, brands, drawFace, drawKeyIcon, imageFileToIcon, imageFileToTileBg, imageFileToWallpaper, isEmptyKey, profileBg } from "./tileIcons";
 import { WALLPAPERS, drawWallpaper, wallpaperById } from "./wallpapers";
 import { confirmDialog, toast } from "./feedback";
@@ -280,6 +280,7 @@ function actionReady(a: Action): boolean {
     case "media": case "switchProfile": case "wait": case "mouse": return true;
     case "key": case "keyEvent": return !!a.key;
     case "changeHost": return hostTargets(a).length > 0;
+    case "agent": return true;
     case "sequence": return a.steps.length > 0 && a.steps.every(actionReady);
   }
 }
@@ -591,7 +592,58 @@ function ActionFields({ a, profiles, onChange, autoLabel, inStep = false }: {
         </div>
       )}
       {a.type === "changeHost" && <ChangeHostFields a={a} inStep={inStep} onChange={onChange} />}
+      {a.type === "agent" && <AgentFields a={a} onChange={onChange} />}
       {a.type === "sequence" && <SequenceEditor seq={a} profiles={profiles} onChange={(seq) => onChange(seq)} />}
+    </>
+  );
+}
+
+const AGENT_STATE: Record<AgentState, string> = { idle: "Parada", working: "Trabalhando", waiting: "Esperando você", done: "Terminou", error: "Erro" };
+
+/** "Agente IA": which session the key shows, the Claude Code integration switch and the live sessions. */
+function AgentFields({ a, onChange }: { a: Extract<Action, { type: "agent" }>; onChange: (a: Action, label?: string) => void }) {
+  const [st, setSt] = useState<AgentsStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api.agentsStatus().then(setSt).catch(() => {});
+    const un = api.onAgents(setSt);
+    return () => { un.then((f) => f()); };
+  }, []);
+  const toggle = (on: boolean) => {
+    setBusy(true);
+    api.agentsInstall(on).then(setSt).catch((e) => toast.error("Não foi possível alterar o Claude Code", { description: String(e) })).finally(() => setBusy(false));
+  };
+  return (
+    <>
+      <div className="field">
+        <label>Mostra</label>
+        <select className="input" value={a.slot} onChange={(e) => onChange({ type: "agent", slot: +e.target.value })}>
+          <option value={0}>Quem precisa de você</option>
+          {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => <option key={n} value={n}>Sessão {n}</option>)}
+        </select>
+      </div>
+      <p className="hint">Azul: trabalhando · âmbar: esperando você · verde: terminou · vermelho: erro. Quando o Claude pede permissão, <b>toque</b> para aprovar e <b>segure</b> para recusar.</p>
+      <div className="agent-box">
+        <Toggle label="Claude Code ligado ao DIV Deck" checked={!!st?.installed} onChange={(v) => !busy && toggle(v)} />
+        <small className="hint">{st?.installed ? "Novas sessões do Claude Code já aparecem aqui." : `Instala os avisos (hooks) do Claude Code em ${st?.settingsPath ?? "~/.claude/settings.json"}. Os seus outros ajustes ficam como estão.`}</small>
+        {st?.installed && (
+          <ul className="agent-list">
+            {st.sessions.length === 0 && <li className="hint">Nenhuma sessão aberta. Abra o Claude Code num projeto.</li>}
+            {st.sessions.map((s, i) => (
+              <li key={s.id} className={`agent-row ${s.state}`}>
+                <span className="agent-dot" />
+                <span className="agent-txt"><b>{i + 1}. {s.name}</b><small>{s.asking ?? AGENT_STATE[s.state]}</small></span>
+                {s.asking && (
+                  <span className="agent-btns">
+                    <button className="btn small primary" onClick={() => api.agentsAnswer(s.id, true)}>Aprovar</button>
+                    <button className="btn small" onClick={() => api.agentsAnswer(s.id, false)}>Recusar</button>
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </>
   );
 }
