@@ -1,18 +1,77 @@
 import { useEffect, useRef, useState } from "react";
-import { isScreen, modelName, profileKeyOf, type DeckInfo, type Profile, type StatusBar } from "./api";
+import { api, fwOlder, fwUpdate, isScreen, modelName, profileKeyOf, type DeckInfo, type FirmwareProgress, type Profile, type StatusBar } from "./api";
 import { OledPreview } from "./components";
+import { toast } from "./feedback";
 import { Icon, Toggle } from "./ui";
 
 const DEFAULT_STATUS: StatusBar = { show: true, time: true, date: true, profile: true };
 
-/** "1.1.0" < "1.2.0" */
-export const fwOlder = (v: string, than: string) => {
-  const a = v.split(".").map(Number), b = than.split(".").map(Number);
-  for (let i = 0; i < 3; i++) if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) < (b[i] || 0);
-  return false;
+const STAGE: Record<FirmwareProgress["stage"], string> = {
+  preparing: "Preparando…", writing: "Gravando", verifying: "Conferindo…", restarting: "Reiniciando o deck…", done: "Pronto", error: "Falhou",
 };
 
-const deckSub = (d: DeckInfo, profiles: Profile[]) =>
+/** Firmware updates in progress, by deck id (kept outside the picker so closing it loses nothing). */
+let fwState: Record<string, FirmwareProgress> = {};
+const fwSubs = new Set<() => void>();
+let fwListening = false;
+function useFirmwareProgress() {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const f = () => tick((n) => n + 1);
+    fwSubs.add(f);
+    if (!fwListening) {
+      fwListening = true;
+      api.onFirmware((p) => { fwState = { ...fwState, [p.deck]: p }; fwSubs.forEach((s) => s()); });
+    }
+    return () => { fwSubs.delete(f); };
+  }, []);
+  return fwState;
+}
+
+export function startFirmwareUpdate(d: DeckInfo) {
+  const to = d.firmwareLatest;
+  fwState = { ...fwState, [d.id]: { deck: d.id, stage: "preparing", pct: 0, message: null } };
+  fwSubs.forEach((s) => s());
+  api.firmwareUpdate(d.id)
+    .then((v) => toast.success(`${d.name} atualizado`, { description: `Firmware ${v}` }))
+    .catch((e) => {
+      fwState = { ...fwState, [d.id]: { deck: d.id, stage: "error", pct: 0, message: String(e) } };
+      fwSubs.forEach((s) => s());
+      toast.error(`Não foi possível atualizar o ${d.name}`, { description: `${String(e)} Desligue e ligue o USB e tente de novo.` });
+    });
+  return to;
+}
+
+/** Firmware line of a deck: installed version, "update available" with a button, and progress while flashing. */
+function FirmwareRow({ deck, progress }: { deck: DeckInfo; progress?: FirmwareProgress }) {
+  const busy = progress && progress.stage !== "done" && progress.stage !== "error";
+  const next = fwUpdate(deck);
+  if (busy) {
+    return (
+      <div className="fw-row busy">
+        <div className="fw-line"><strong>Atualizando firmware</strong><small>{STAGE[progress.stage]}{progress.stage === "writing" ? ` ${progress.pct}%` : ""}</small></div>
+        <div className="fw-bar"><span style={{ width: `${progress.stage === "preparing" ? 3 : progress.pct}%` }} /></div>
+        <small className="deck-meta">Não desligue o deck do USB.</small>
+      </div>
+    );
+  }
+  return (
+    <div className={`fw-row ${next ? "has-update" : ""}`}>
+      <div className="fw-line">
+        <strong>Firmware {deck.firmware ?? "—"}</strong>
+        <small>{!deck.connected ? "Ligue o deck para ver" : next ? `${next} disponível` : deck.firmwareLatest ? "Atualizado" : ""}</small>
+      </div>
+      {next && <button className="btn primary small wide" onClick={() => startFirmwareUpdate(deck)}>Atualizar para {next}</button>}
+      {!next && deck.connected && deck.firmwareLatest && (
+        <button className="btn plain small fw-again" onClick={() => startFirmwareUpdate(deck)}>Reinstalar firmware {deck.firmwareLatest}</button>
+      )}
+      {progress?.stage === "error" && <small className="deck-meta fw-err">A última tentativa falhou: {progress.message}</small>}
+    </div>
+  );
+}
+
+const deckSub = (d: DeckInfo, profiles: Profile[], fw?: Record<string, FirmwareProgress>) =>
+  fw?.[d.id] && fw[d.id].stage !== "done" && fw[d.id].stage !== "error" ? "Atualizando firmware…" :
   d.connected ? `${d.model === "pro" ? "Touch" : d.model === "pro43" ? "Pro" : "MX"} · ${profiles.find((p) => p.id === d.active)?.name ?? ""}` : "Desligado";
 
 /** Device picker as a cascader (Miller columns): decks → the deck's settings → its status bar / OLED.
@@ -25,6 +84,21 @@ export function DeckCascader({ decks, deck, profiles, onSelect, onChange, onForg
   const [level, setLevel] = useState(1);
   const [name, setName] = useState(deck?.name ?? "");
   const box = useRef<HTMLDivElement>(null);
+  const fw = useFirmwareProgress();
+  // one toast per deck and version when a deck with older firmware shows up
+  const told = useRef(new Set<string>());
+  useEffect(() => {
+    for (const d of decks) {
+      const next = fwUpdate(d);
+      if (!next || told.current.has(`${d.id}@${next}`) || fw[d.id]?.stage === "writing") continue;
+      told.current.add(`${d.id}@${next}`);
+      toast.info(`Firmware ${next} disponível para o ${d.name}`, {
+        description: `Instalado: ${d.firmware}`,
+        action: { label: "Atualizar", onClick: () => startFirmwareUpdate(d) },
+      });
+    }
+  }, [decks, fw]);
+  const anyUpdate = decks.some((d) => fwUpdate(d));
   useEffect(() => setName(deck?.name ?? ""), [deck?.id, deck?.name]);
   useEffect(() => {
     if (!open) return;
@@ -68,8 +142,9 @@ export function DeckCascader({ decks, deck, profiles, onSelect, onChange, onForg
         <span className="device-icon"><Icon name={isScreen(deck?.model) ? "screen" : "keys"} size={15} /></span>
         <span className="device-text">
           <strong>{deck?.name ?? "Escolher deck"}</strong>
-          <small>{deck ? deckSub(deck, profiles) : `${decks.length} dispositivos`}</small>
+          <small>{deck ? deckSub(deck, profiles, fw) : `${decks.length} dispositivos`}</small>
         </span>
+        {anyUpdate && <span className="fw-badge" title="Atualização de firmware disponível">↑</span>}
         {decks.length > 1 && <span className="cascade-count">{decks.length}</span>}
         <span className="device-dot" />
         <span className="cascade-chev"><Icon name="down" size={13} /></span>
@@ -84,7 +159,8 @@ export function DeckCascader({ decks, deck, profiles, onSelect, onChange, onForg
               <button key={d.id} className={`cascade-row ${d.id === deck?.id ? "on" : ""} ${d.connected ? "ok" : ""}`}
                 onClick={() => { onSelect(d); setLevel(2); }}>
                 <span className="device-icon"><Icon name={isScreen(d.model) ? "screen" : "keys"} size={14} /></span>
-                <span className="device-text"><strong>{d.name}</strong><small>{deckSub(d, profiles)}</small></span>
+                <span className="device-text"><strong>{d.name}</strong><small>{deckSub(d, profiles, fw)}</small></span>
+                {fwUpdate(d) && <span className="fw-badge" title={`Firmware ${fwUpdate(d)} disponível`}>↑</span>}
                 <span className="device-dot" />
                 <Icon name="next" size={10} className="cascade-arrow" />
               </button>
@@ -103,7 +179,8 @@ export function DeckCascader({ decks, deck, profiles, onSelect, onChange, onForg
                   onChange={(e) => setName(e.target.value)}
                   onBlur={() => name.trim() !== deck.name && onChange({ name: name.trim() || modelName(deck.model) })}
                   onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} />
-                <small className="deck-meta">{modelName(deck.model)}{deck.firmware ? ` · firmware ${deck.firmware}` : ""}{deck.port ? "" : ""}</small>
+                <small className="deck-meta">{modelName(deck.model)}</small>
+                <FirmwareRow deck={deck} progress={fw[deck.id]} />
                 <Toggle label="Segue o app em foco" checked={deck.followApp} onChange={(v) => onChange({ followApp: v })} />
                 {isScreen(deck.model) && <Toggle label="Tela invertida (180°)" checked={deck.flipped} onChange={(v) => onChange({ flipped: v })} />}
                 {deck.model === "mx" && <>

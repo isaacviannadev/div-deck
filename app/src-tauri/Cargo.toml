@@ -1,6 +1,6 @@
 [package]
 name = "divdeck"
-version = "0.6.16"
+version = "0.6.17"
 description = "DIV Deck companion app"
 authors = ["Isaac Vianna"]
 edition = "2024"
@@ -32,6 +32,7 @@ tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 tauri-plugin-dialog = "2"
 hidapi = { version = "2.6", features = ["macos-shared-device"] }
+espflash = { version = "4.7", default-features = false, features = ["serialport"] }
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

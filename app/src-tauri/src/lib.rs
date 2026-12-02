@@ -1,6 +1,7 @@
 mod actions;
 mod apps;
 mod config;
+mod firmware;
 mod logi;
 mod peek;
 mod profilekey;
@@ -52,6 +53,8 @@ struct DeckDto {
     connected: bool,
     port: Option<String>,
     firmware: Option<String>,
+    /// Firmware version this app can install on the deck's model (bundled image), if any.
+    firmware_latest: Option<String>,
     /// Profile on screen right now.
     active: String,
 }
@@ -87,6 +90,7 @@ fn deck_list(app: &AppHandle) -> Vec<DeckDto> {
                 connected: link.is_some(),
                 port: link.as_ref().map(|l| l.port.clone()),
                 firmware: link.map(|l| l.firmware),
+                firmware_latest: firmware::latest(app, &d.model),
                 active: active.get(&d.id).cloned().unwrap_or_else(|| d.profile.clone()),
                 deck: d.clone(),
             }
@@ -1101,6 +1105,7 @@ pub fn run() {
             input_access,
             open_input_settings,
             logi_devices,
+            firmware::firmware_update,
         ])
         .build(tauri::generate_context!())
         .expect("error while building DIV Deck");

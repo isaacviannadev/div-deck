@@ -104,9 +104,30 @@ export interface DeckInfo extends DeckSettings {
   connected: boolean;
   port: string | null;
   firmware: string | null;
+  /** Firmware version this app can install on the deck (it ships the image), if any. */
+  firmwareLatest: string | null;
   /** Profile on the deck right now. */
   active: string;
 }
+
+export interface FirmwareProgress {
+  deck: string;
+  stage: "preparing" | "writing" | "verifying" | "restarting" | "done" | "error";
+  pct: number;
+  message: string | null;
+}
+
+/** "1.1.0" < "1.2.0" ("dev" and other non-numbers count as 0) */
+export const fwOlder = (v: string, than: string) => {
+  const n = (s: string) => s.split(".").map((x) => parseInt(x, 10) || 0);
+  const a = n(v), b = n(than);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) < (b[i] || 0);
+  return false;
+};
+
+/** The deck runs an older firmware than the one this app ships. */
+export const fwUpdate = (d: DeckInfo | null | undefined): string | null =>
+  d && d.connected && d.firmware && d.firmwareLatest && fwOlder(d.firmware, d.firmwareLatest) ? d.firmwareLatest : null;
 
 export interface AppInfo {
   name: string;
@@ -175,6 +196,8 @@ export const api = {
   onMacro: (cb: (m: MacroState) => void) => on("macro://state", cb),
 
   onDecks: (cb: (d: DeckInfo[]) => void) => on("deck://decks", cb),
+  firmwareUpdate: (deck: string) => call<string>("firmware_update", { deck }),
+  onFirmware: (cb: (p: FirmwareProgress) => void) => on("deck://firmware", cb),
   onEvent: <T,>(event: string, cb: (payload: T) => void) => on<T>(event, cb),
   showMain: () => call<void>("show_main_window"),
   onKey: (cb: (e: { deck: string; key: number; down: boolean }) => void) => on("deck://key", cb),
@@ -230,11 +253,11 @@ const mock = (() => {
   let auto = false;
   let decks: DeckInfo[] = [
     { id: "port-cu-usbserial-0001", name: "DIV Deck MX", model: "mx", profile: config.baseProfile, followApp: true, flipped: false, status: { show: true, time: true, date: true, profile: true },
-      connected: true, port: "/dev/cu.usbserial-0001", firmware: "1.0.0", active: config.baseProfile },
+      connected: true, port: "/dev/cu.usbserial-0001", firmware: "1.0.0", firmwareLatest: "1.2.5", active: config.baseProfile },
     { id: "pro-30edab12cd34", name: "DIV Deck Touch", model: "pro", profile: config.baseProfile, followApp: false, flipped: false, status: { show: true, time: true, date: true, profile: true },
-      connected: true, port: "/dev/cu.usbmodem101", firmware: "0.2.0", active: config.baseProfile },
+      connected: true, port: "/dev/cu.usbmodem101", firmware: "0.2.0", firmwareLatest: "0.7.6", active: config.baseProfile },
     { id: "pro43-a1b2c3d4e5f6", name: "DIV Deck Pro", model: "pro43", profile: config.baseProfile, followApp: false, flipped: false, status: { show: true, time: true, date: true, profile: true },
-      connected: true, port: "/dev/cu.usbmodem201", firmware: "0.1.0", active: config.baseProfile },
+      connected: true, port: "/dev/cu.usbmodem201", firmware: "0.1.0", firmwareLatest: null, active: config.baseProfile },
   ];
   const pushDecks = () => emit("deck://decks", structuredClone(decks));
   const ids: Record<string, string> = {
@@ -274,6 +297,20 @@ const mock = (() => {
         }
         case "request_accessibility":
           return true;
+        case "firmware_update": {
+          const id = args!.deck as string;
+          const d = decks.find((x) => x.id === id);
+          if (!d?.firmwareLatest) throw "Esta versão do app não traz firmware para este deck.";
+          const step = (stage: FirmwareProgress["stage"], pct: number) => emit("deck://firmware", { deck: id, stage, pct, message: null });
+          step("preparing", 0);
+          decks = decks.map((x) => (x.id === id ? { ...x, connected: false, firmware: null } : x)); pushDecks();
+          for (let p = 0; p <= 100; p += 10) { await new Promise((r) => setTimeout(r, 250)); step("writing", p); }
+          step("restarting", 100);
+          await new Promise((r) => setTimeout(r, 800));
+          decks = decks.map((x) => (x.id === id ? { ...x, connected: true, firmware: x.firmwareLatest } : x)); pushDecks();
+          step("done", 100);
+          return d.firmwareLatest;
+        }
         case "icons_missing":
           return [];
         case "put_icon":

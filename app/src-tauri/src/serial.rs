@@ -11,7 +11,7 @@
 use serde::Serialize;
 use serialport::{SerialPort, SerialPortType};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     io::{ErrorKind, Write},
     sync::{mpsc, Arc, Mutex},
     thread,
@@ -37,6 +37,10 @@ struct Link {
 #[derive(Default)]
 pub struct Decks {
     links: Mutex<HashMap<String, Link>>,
+    /// Ports the scanner leaves alone (a firmware update is using them).
+    held: Mutex<HashSet<String>>,
+    /// Decks whose session should close and give up its port.
+    stopping: Mutex<HashSet<String>>,
 }
 
 impl Decks {
@@ -60,7 +64,24 @@ impl Decks {
         self.links.lock().unwrap().get(id).map(|l| l.info.clone())
     }
     fn busy_ports(&self) -> Vec<String> {
-        self.links.lock().unwrap().values().map(|l| l.info.port.clone()).collect()
+        let mut v: Vec<String> = self.links.lock().unwrap().values().map(|l| l.info.port.clone()).collect();
+        v.extend(self.held.lock().unwrap().iter().cloned());
+        v
+    }
+    /// Close a deck's session and keep the scanner off its port until `release` (firmware update).
+    /// Returns once the port is free (or after 5 s).
+    pub fn take_port(&self, id: &str, port: &str) {
+        self.held.lock().unwrap().insert(port.to_string());
+        self.stopping.lock().unwrap().insert(id.to_string());
+        let t = Instant::now();
+        while self.links.lock().unwrap().contains_key(id) && t.elapsed() < Duration::from_secs(5) {
+            thread::sleep(Duration::from_millis(50));
+        }
+        self.stopping.lock().unwrap().remove(id);
+        thread::sleep(Duration::from_millis(200));
+    }
+    pub fn release_port(&self, port: &str) {
+        self.held.lock().unwrap().remove(port);
     }
 }
 
@@ -229,6 +250,10 @@ fn session(app: &AppHandle, decks: &Decks, mut port: Box<dyn SerialPort>, info: 
     let mut faces: std::collections::VecDeque<String> = Default::default();
     let mut busy: Option<(String, Instant)> = None;
     'session: loop {
+        if decks.stopping.lock().unwrap().contains(&id) {
+            why = "firmware update".into();
+            break;
+        }
         let mut wrote = false;
         while let Ok(line) = rx.try_recv() {
             if let Err(e) = port.write_all(format!("{line}\n").as_bytes()) {
@@ -313,6 +338,7 @@ fn session(app: &AppHandle, decks: &Decks, mut port: Box<dyn SerialPort>, info: 
             }
         }
     }
+    drop(port); // free the port before the link goes (a firmware update waits for that)
     crate::log(format!("disconnected {id}: {why}"));
     decks.links.lock().unwrap().remove(&id);
     crate::on_deck_disconnected(app, &id);

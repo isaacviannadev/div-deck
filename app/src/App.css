@@ -511,3 +511,18 @@ button.device:hover { background: var(--fill); }
 .pk-info p, .pk-info li { color: var(--text-2); line-height: 1.45; }
 .pk-info ul { padding-left: 18px; margin: 4px 0; }
 .pk-info b { color: var(--text); font-weight: 600; }
+
+/* firmware: version line, "update available" and progress while flashing */
+.fw-row { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 8px; background: var(--fill); }
+.fw-row.has-update { background: var(--accent-soft); }
+.fw-line { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.fw-line strong { font-size: 12px; font-weight: 600; }
+.fw-line small { font-size: 11px; color: var(--text-2); }
+.fw-row.has-update .fw-line small { color: var(--accent); font-weight: 600; }
+.fw-bar { height: 4px; border-radius: 2px; background: var(--fill-2, rgba(127,127,127,.25)); overflow: hidden; }
+.fw-bar span { display: block; height: 100%; background: var(--accent); border-radius: 2px; transition: width .25s ease; }
+.fw-err { color: var(--danger); margin-top: 0; }
+.fw-badge { flex: none; display: inline-grid; place-items: center; width: 15px; height: 15px; border-radius: 50%;
+  background: var(--accent); color: #fff; font-size: 10px; font-weight: 700; line-height: 1; }
+.fw-again { align-self: flex-start; padding: 0; height: auto; color: var(--text-2); font-size: 11px; }
+.fw-again:hover { color: var(--accent); }
