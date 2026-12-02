@@ -62,7 +62,8 @@ function FirmwareRow({ deck, progress }: { deck: DeckInfo; progress?: FirmwarePr
         <small>{!deck.connected ? "Ligue o deck para ver" : next ? `${next} disponível` : deck.firmwareLatest ? "Atualizado" : ""}</small>
       </div>
       {next && <button className="btn primary small wide" onClick={() => startFirmwareUpdate(deck)}>Atualizar para {next}</button>}
-      {!next && deck.connected && deck.firmwareLatest && (
+      {/* reinstall only the same version: a deck already ahead of what this app ships keeps its firmware */}
+      {!next && deck.connected && deck.firmwareLatest && deck.firmware && !fwOlder(deck.firmwareLatest, deck.firmware) && (
         <button className="btn plain small fw-again" onClick={() => startFirmwareUpdate(deck)}>Reinstalar firmware {deck.firmwareLatest}</button>
       )}
       {progress?.stage === "error" && <small className="deck-meta fw-err">A última tentativa falhou: {progress.message}</small>}

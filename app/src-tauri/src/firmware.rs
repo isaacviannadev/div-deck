@@ -177,6 +177,9 @@ pub async fn firmware_update(app: AppHandle, deck: String) -> Result<String, Str
     let Some(img) = bundled(&app).iter().find(|b| b.model == link.model).cloned() else {
         return Err("Esta versão do app não traz firmware para este deck.".into());
     };
+    if newer(&link.firmware, &img.version) {
+        return Err(format!("O deck já tem o firmware {}, mais novo que o {} deste app.", link.firmware, img.version));
+    }
     if FLASHING.swap(true, Ordering::SeqCst) {
         return Err("Já tem uma atualização de firmware em andamento.".into());
     }
