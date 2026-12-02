@@ -182,6 +182,7 @@ function on<T>(event: string, cb: (payload: T) => void): Promise<Unlisten> {
 
 export const api = {
   getState: () => call<AppStateDto>("get_state"),
+  uiLog: (msg: string) => { call<void>("ui_log", { msg }).catch(() => {}); },
   saveConfig: (config: Config) => call<void>("save_config", { config }),
   requestAccessibility: (reset: boolean) => call<boolean>("request_accessibility", { reset }),
   updateDeck: (deck: DeckSettings) => call<void>("update_deck", { deck }),

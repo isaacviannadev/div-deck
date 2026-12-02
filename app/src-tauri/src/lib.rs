@@ -725,6 +725,12 @@ fn spawn_front_app_watcher(app: AppHandle) {
 
 // ------------------------------------------------------------------ commands
 
+/// The window's own errors (and its boot steps) go to the same log file.
+#[tauri::command]
+fn ui_log(msg: String) {
+    log(format!("ui: {}", msg.chars().take(600).collect::<String>()));
+}
+
 #[tauri::command]
 fn get_state(app: AppHandle, st: tauri::State<AppState>) -> StateDto {
     // one lock at a time: a guard kept alive across deck_list() (which locks the config again)
@@ -1171,6 +1177,7 @@ pub fn run() {
         .on_menu_event(|app, e| on_app_menu(app, e.id.as_ref()))
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
         .setup(|app| {
+            log(format!("start {} ({})", app.package_info().version, std::env::consts::OS));
             let config_path = app.path().app_config_dir()?.join("config.json");
             let icon_cache = app.path().app_cache_dir()?.join("icons");
             let tile_icons = config_path.parent().map(|p| p.join("tile-icons")).unwrap_or_else(|| PathBuf::from("tile-icons"));
@@ -1256,6 +1263,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_state,
+            ui_log,
             save_config,
             icons_missing,
             put_icon,

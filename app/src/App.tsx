@@ -14,8 +14,20 @@ document.documentElement.classList.add(isTauri ? "native" : "web", isWindows ? "
 
 export default function App() {
   const [state, setState] = useState<AppStateDto | null>(null);
-  useEffect(() => { api.getState().then(setState); }, []);
-  if (!state) return <div className="boot" data-tauri-drag-region />;
+  const [bootErr, setBootErr] = useState<string | null>(null);
+  useEffect(() => {
+    api.uiLog(`window ${navigator.userAgent}`);
+    const slow = setTimeout(() => { api.uiLog("get_state: no answer after 8 s"); setBootErr("O app não respondeu ao abrir."); }, 8000);
+    api.getState()
+      .then((s) => { clearTimeout(slow); setBootErr(null); setState(s); })
+      .catch((e) => { clearTimeout(slow); api.uiLog(`get_state failed: ${String(e)}`); setBootErr(String(e)); });
+    return () => clearTimeout(slow);
+  }, []);
+  if (!state) return (
+    <div className="boot" data-tauri-drag-region>
+      {bootErr && <div className="boot-err"><b>DIV Deck não abriu direito</b><span>{bootErr}</span><small>Detalhes em divdeck.log</small></div>}
+    </div>
+  );
   return <Main initial={state} />;
 }
 

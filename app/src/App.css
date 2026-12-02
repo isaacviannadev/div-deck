@@ -62,7 +62,9 @@ button:disabled { opacity: .38; }
 input, textarea, select { font: inherit; color: inherit; user-select: text; -webkit-user-select: text; }
 code { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 11px; padding: 1px 4px; border-radius: 4px; background: var(--fill); }
 .muted { color: var(--text-2); }
-.boot { height: 100%; }
+.boot { height: 100%; display: grid; place-items: center; }
+.boot-err { display: flex; flex-direction: column; gap: 6px; align-items: center; text-align: center; color: var(--text-2); font-size: 13px; padding: 24px; }
+.boot-err b { color: var(--text); font-size: 15px; }
 
 .shell { display: grid; grid-template-columns: 228px 1fr 328px; height: 100%; }
 
