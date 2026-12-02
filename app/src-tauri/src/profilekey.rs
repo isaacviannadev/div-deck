@@ -53,9 +53,20 @@ pub fn on_key(app: &AppHandle, deck: &str, key: u8, down: bool) -> bool {
             let (app, deck) = (app.clone(), deck.to_string());
             std::thread::spawn(move || {
                 std::thread::sleep(HOLD);
-                let still = with_held(|h| h.get(&deck).is_some_and(|x| x.since == since && !x.used));
-                if still {
-                    show_hold(&app, &deck);
+                let held = |used_ok: bool| with_held(|h| h.get(&deck).is_some_and(|x| x.since == since && (used_ok || !x.used)));
+                if !held(false) {
+                    return;
+                }
+                show_hold(&app, &deck);
+                // the release can land while the map is being shown (its hide then comes first and
+                // the map would stay up): watch until the key is let go, then hide the map unless
+                // something else showed or hid the heads-up meanwhile
+                let turn = peek::hud_turn();
+                while held(true) {
+                    std::thread::sleep(Duration::from_millis(120));
+                }
+                if peek::hud_turn() == turn {
+                    peek::hide_hud(&app);
                 }
             });
         } else if let Some(h) = with_held(|h| h.remove(deck)) {

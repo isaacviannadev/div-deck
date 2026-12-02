@@ -112,6 +112,7 @@ pub fn show_hud(app: &AppHandle, deck: &str, profile: &str, hold: bool) {
     let _ = w.emit("hud://show", serde_json::json!({ "deck": deck, "profile": profile, "hold": hold, "picker": picker }));
     let _ = w.show();
     let turn = HUD_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    crate::log(format!("hud: show {profile} (hold {hold}, turn {turn})"));
     if !hold {
         let app = app.clone();
         std::thread::spawn(move || {
@@ -119,6 +120,11 @@ pub fn show_hud(app: &AppHandle, deck: &str, profile: &str, hold: bool) {
             hide_after(&app, turn);
         });
     }
+}
+
+/// Changes on every show and hide of the heads-up: tells whether it was touched since.
+pub fn hud_turn() -> u64 {
+    HUD_GEN.load(Ordering::SeqCst)
 }
 
 pub fn hide_hud(app: &AppHandle) {
@@ -136,7 +142,8 @@ fn hide_after(app: &AppHandle, turn: u64) {
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(220)); // let it fade out
             if HUD_GEN.load(Ordering::SeqCst) == turn {
-                let _ = w.hide();
+                let r = w.hide();
+                crate::log(format!("hud: hidden (turn {turn}, {:?}, visible now {:?})", r.is_ok(), w.is_visible().ok()));
             }
             let _ = app;
         });

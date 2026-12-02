@@ -226,8 +226,8 @@ static void drawOled() {
     oled.drawStr(18 + dx, 28 + dy, "DIV DECK");
     oled.setFont(u8g2_font_6x12_tr);
     bool blink = (millis() / 600) % 2;
-    if (noHost()) oled.drawStr(16 + dx, 50 + dy, blink ? "> abra o app _" : "> abra o app");
-    else oled.drawStr(40 + dx, 50 + dy, blink ? "> mx _" : "> mx");
+    if (noHost()) oled.drawStr(16 + dx, 60 + dy, blink ? "> abra o app _" : "> abra o app");
+    else oled.drawStr(40 + dx, 60 + dy, blink ? "> mx _" : "> mx");
     oled.sendBuffer();
     return;
   }
@@ -240,12 +240,15 @@ static void drawOled() {
     oled.drawHLine(0, 13 + dy, 128);
     y = 14;
   }
+  // Two-colour panels (the common 0.96"): the 16 rows nearest the header are yellow. Upside down in
+  // the pod they are the bottom rows (48-63) here, so the clock stays above them (blue) and the date
+  // gets the yellow band on its own.
   if (showTime) {
     char hm[6];
     snprintf(hm, sizeof hm, "%02d:%02d", t.tm_hour, t.tm_min);
-    oled.setFont(u8g2_font_logisoso28_tn);
+    oled.setFont(u8g2_font_logisoso24_tn);
     int w = oled.getStrWidth(hm);
-    int base = showDate ? y + 34 : y + 40;
+    int base = y ? 43 : 37;            // 24 px digits: rows 19-43 under the profile line, else centred
     oled.drawStr((128 - w) / 2 + dx, base + dy, hm);
   }
   if (showDate) {
@@ -253,7 +256,7 @@ static void drawOled() {
     snprintf(d, sizeof d, "%s %02d %s", WD[t.tm_wday], t.tm_mday, MO[t.tm_mon]);
     oled.setFont(u8g2_font_6x12_tr);
     int w = oled.getStrWidth(d);
-    oled.drawStr((128 - w) / 2 + dx, (showTime ? 62 : y + 30) + dy, d);
+    oled.drawStr((128 - w) / 2 + dx, 60 + dy, d);
   }
   oled.sendBuffer();
 }
