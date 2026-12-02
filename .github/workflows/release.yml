@@ -93,7 +93,7 @@ jobs:
           releaseName: DIV Deck ${{ github.ref_name }}
           releaseBody: |
             Baixe o instalador do seu sistema abaixo.
-            Guia de primeiros passos: https://isaacviannadev.github.io/div-deck/#comecar
+            Guia de primeiros passos: https://deck.divtecnologia.com.br/#comecar
 
             - **macOS**: `DIV.Deck_*_universal.dmg` (Apple Silicon e Intel). Na 1ª vez: botão direito › Abrir.
             - **Windows**: `DIV.Deck_*_x64-setup.exe`. Se aparecer o SmartScreen: Mais informações › Executar assim mesmo.

@@ -851,7 +851,7 @@ fn open_accessibility_settings() {
 
 // ------------------------------------------------------------------ app menu (macOS menu bar)
 
-const SITE_URL: &str = "https://isaacviannadev.github.io/div-deck/";
+const SITE_URL: &str = "https://deck.divtecnologia.com.br/";
 const ISSUES_URL: &str = "https://github.com/isaacviannadev/div-deck/issues/new";
 const MANUAL_URL: &str = "https://claude.ai/artifact/D82b8R3qZEZSwgJaUffmws";
 

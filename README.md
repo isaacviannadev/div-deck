@@ -2,7 +2,7 @@
 
 Macro pad 3×5 com ESP32, teclas MX hot-swap e LED RGB por tecla — e o app que configura tudo, para **macOS** e **Windows**.
 
-**Página e downloads:** https://isaacviannadev.github.io/div-deck/
+**Página e downloads:** https://deck.divtecnologia.com.br/
 
 ## Repositório
 
