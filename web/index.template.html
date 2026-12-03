@@ -10,6 +10,7 @@
 <meta property="og:image" content="https://deck.divtecnologia.com.br/img/app-2026-11.jpg">
 <meta property="og:url" content="https://deck.divtecnologia.com.br/">
 <link rel="canonical" href="https://deck.divtecnologia.com.br/">
+{{ALTERNATES}}{{LANG_REDIRECT}}
 <meta name="theme-color" content="#000000">
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2032%2032%27%3E%3Crect%20width%3D%2732%27%20height%3D%2732%27%20rx%3D%278%27%20fill%3D%27%23121316%27/%3E%3Cg%20fill%3D%27%23f5f5f7%27%3E%3Ccircle%20cx%3D%278.0%27%20cy%3D%2710.7%27%20r%3D%271.64%27/%3E%3Ccircle%20cx%3D%2713.3%27%20cy%3D%2710.7%27%20r%3D%271.38%27/%3E%3Ccircle%20cx%3D%2718.6%27%20cy%3D%2710.7%27%20r%3D%271.80%27/%3E%3Ccircle%20cx%3D%2723.9%27%20cy%3D%2710.7%27%20r%3D%271.51%27/%3E%3Ccircle%20cx%3D%278.0%27%20cy%3D%2716.0%27%20r%3D%271.46%27/%3E%3Ccircle%20cx%3D%2713.3%27%20cy%3D%2716.0%27%20r%3D%271.82%27/%3E%3Ccircle%20cx%3D%2718.6%27%20cy%3D%2716.0%27%20r%3D%271.36%27/%3E%3Ccircle%20cx%3D%2723.9%27%20cy%3D%2716.0%27%20r%3D%271.70%27/%3E%3Ccircle%20cx%3D%278.0%27%20cy%3D%2721.3%27%20r%3D%271.78%27/%3E%3Ccircle%20cx%3D%2713.3%27%20cy%3D%2721.3%27%20r%3D%271.54%27/%3E%3Ccircle%20cx%3D%2718.6%27%20cy%3D%2721.3%27%20r%3D%271.67%27/%3E%3Ccircle%20cx%3D%2723.9%27%20cy%3D%2721.3%27%20r%3D%271.33%27/%3E%3C/g%3E%3C/svg%3E">
 <link rel="modulepreload" href="assets/app.js">
@@ -38,6 +39,10 @@ nav .links { margin-left: auto; display: flex; gap: 24px; align-items: center; }
 nav .links a { color: var(--text-2); transition: color .2s; }
 nav .links a:hover { color: var(--text); }
 nav .links .pill { color: #fff; background: var(--accent); padding: 5px 12px; border-radius: 14px; }
+nav .lang { display: inline-flex; border: 1px solid rgba(255,255,255,.14); border-radius: 12px; padding: 2px; gap: 2px; font-size: 11px; font-weight: 600; letter-spacing: .04em; }
+nav .lang a { color: var(--text-3); padding: 2px 8px; border-radius: 9px; }
+nav .lang a:hover { color: var(--text); }
+nav .lang a[aria-current] { color: var(--text); background: rgba(255,255,255,.12); }
 
 /* story: pinned 3D model */
 #story { position: relative; height: 780vh; }
@@ -290,6 +295,7 @@ footer a { color: var(--text-2); }
     <a href="#perguntas">Ajuda</a>
     <a class="pill" href="#baixar">Baixar</a>
   </div>
+  {{LANG_SWITCH}}
 </div></nav>
 
 <div id="story">
@@ -486,7 +492,7 @@ footer a { color: var(--text-2); }
   </div>
   <div class="os stagger">
     <div class="spot"><b><span class="ic" data-icon="apple" data-size="20"></span>Primeira abertura no Mac</b><p>Se o macOS disser que não pode verificar o app: botão direito em <strong>DIV Deck</strong> › <strong>Abrir</strong> › <strong>Abrir</strong>. Só na primeira vez. Depois ative-o em <em>Ajustes › Privacidade e Segurança › Acessibilidade</em>. Para gravar macros e trocar o teclado Logitech de computador, ative também em <em>Monitorização de entrada</em>.</p></div>
-    <div class="spot"><b><span class="ic" data-icon="windows" data-size="18"></span>Primeira abertura no Windows</b><p>Se aparecer “O Windows protegeu o computador”: <strong>Mais informações</strong> › <strong>Executar assim mesmo</strong>. O deck é detectado sozinho pela porta USB.</p></div>
+    <div class="spot"><b><span class="ic" data-icon="windows" data-size="18"></span>Primeira abertura no Windows</b><p>Se aparecer “O Windows protegeu o computador”: <strong>Mais informações</strong> › <strong>Executar assim mesmo</strong>. O instalador já põe o driver USB e o deck é detectado sozinho.</p></div>
   </div>
 </div></section>
 
@@ -653,7 +659,7 @@ footer a { color: var(--text-2); }
 <section id="perguntas"><div class="wrap" style="max-width:780px">
   <h2 class="big reveal">Perguntas.</h2>
   <div class="stagger">
-    <details><summary>O deck não aparece como conectado.</summary><p>Use um cabo USB de dados (alguns cabos só carregam). Se o computador não reconhecer a porta, instale o driver <a href="https://www.silabs.com/developers/usb-to-uart-bridge-vcp-drivers">CP210x</a>. Feche outros programas que usem a porta serial (Arduino IDE, monitor serial).</p></details>
+    <details><summary>O deck não aparece como conectado.</summary><p>Use um cabo USB de dados (alguns cabos só carregam). No Windows, o app instala o driver USB do MX; se o computador ainda não reconhecer a porta, instale o driver <a href="https://www.silabs.com/developers/usb-to-uart-bridge-vcp-drivers">CP210x</a>. Feche outros programas que usem a porta serial (Arduino IDE, monitor serial).</p></details>
     <details><summary>Os atalhos não funcionam no Mac.</summary><p>Falta a permissão de Acessibilidade. Em <em>Ajustes › Privacidade e Segurança › Acessibilidade</em>, ative o <strong>DIV Deck</strong>. Se ele já estiver ativo e mesmo assim não funcionar, remova-o com “–”, adicione de novo com “+” e ative.</p></details>
     <details><summary>O perfil não muda sozinho.</summary><p>Ative “Trocar pelo app em foco” na barra lateral e confira se o app está vinculado ao perfil (botão “Vincular app”). Enquanto a janela do DIV Deck está em foco o perfil não muda — de propósito, para você editar em paz.</p></details>
     <details><summary>O deck mostra uma onda azul ou “Abra o app”.</summary><p>É de propósito: as teclas só fazem alguma coisa com o app aberto, por isso o deck espera por ele. Abra o DIV Deck e o perfil aparece em poucos segundos. Se o Mac dormir, o deck volta a esperar e retoma sozinho quando ele acordar.</p></details>

@@ -43,8 +43,13 @@ function legendsFor(profileId) {
     return { icon, text, label: k.label };
   });
 }
+// language of this page (the English one is /en/); assets live next to this script, whichever page loads it
+const EN = document.documentElement.lang.startsWith('en');
+const LOC = EN ? 'en-GB' : 'pt-BR';
+const tr = (pt, en) => (EN ? en : pt);
+const ASSETS = new URL('./', import.meta.url).href;
 const STORY_PROFILES = ['default', 'vscode', 'figma', 'discord'];
-const PROFILE_NAMES = { default: 'Padrão', vscode: 'VS Code', figma: 'Figma', discord: 'Discord' };
+const PROFILE_NAMES = { default: tr('Padrão', 'Default'), vscode: 'VS Code', figma: 'Figma', discord: 'Discord' };
 
 // ============================================================== model selector (DIV Deck MX / DIV Deck Touch; the id stays "pro")
 const MODELS = ['mx', 'pro'];
@@ -227,7 +232,7 @@ function initThree() {
     pro.pen.add(body, tip); pro.pen.position.set(-4, 34.4, 5); }
   const proPick = [screen];
   let proCtr = null;
-  new GLTFLoader().load('assets/divdeck-pro.glb', (gltf) => {
+  new GLTFLoader().load(`${ASSETS}divdeck-pro.glb`, (gltf) => {
     const get = (n) => { const m = gltf.scene.getObjectByName(n); m.geometry = toCreasedNormals(m.geometry, THREE.MathUtils.degToRad(35)); return m; };
     const back = get('back'); back.material = pmat.white; pro.back.add(back);
     const bezel = get('bezel'); bezel.material = pmat.black; pro.bezel.add(bezel);
@@ -331,12 +336,12 @@ function initThree() {
     pro: [null, 'touch-code-grafite', 'touch-code-creme', 'touch-sup-grafite', 'touch-sup-creme'],
   };
   const FACE_NAMES = {
-    mx: ['Básica', 'Código', 'Topográfica', 'Futurista', 'Gamer'],
-    pro: ['Lisa', 'Code · grafite', 'Code · creme', 'Superfície · grafite', 'Superfície · creme'],
+    mx: EN ? ['Basic', 'Code', 'Topographic', 'Futuristic', 'Gamer'] : ['Básica', 'Código', 'Topográfica', 'Futurista', 'Gamer'],
+    pro: EN ? ['Plain', 'Code · graphite', 'Code · cream', 'Surface · graphite', 'Surface · cream'] : ['Lisa', 'Code · grafite', 'Code · creme', 'Superfície · grafite', 'Superfície · creme'],
   };
   const faceTex = {
-    mx: FACES.mx.map((n, i) => i ? loadTex(`assets/faces/mx-${n}.png`) : null),
-    pro: FACES.pro.map((n) => n ? loadTex(`assets/faces/${n}.png`) : null),
+    mx: FACES.mx.map((n, i) => i ? loadTex(`${ASSETS}faces/mx-${n}.png`) : null),
+    pro: FACES.pro.map((n) => n ? loadTex(`${ASSETS}faces/${n}.png`) : null),
   };
   let faceMx = null, faceTouch = null, glowSlit = null;
   const pod = new THREE.Group(); layers.cover.add(pod);
@@ -345,7 +350,7 @@ function initThree() {
   let oledKey = '';
   function drawOled(profileName) {
     const d = new Date();
-    const hm = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    const hm = d.toLocaleTimeString(LOC, { hour: '2-digit', minute: '2-digit' });
     const key = hm + profileName; if (key === oledKey) return; oledKey = key;
     const g = oled.getContext('2d');
     g.fillStyle = '#000'; g.fillRect(0, 0, 256, 128);
@@ -353,7 +358,7 @@ function initThree() {
     g.font = '700 54px ui-monospace, Menlo, monospace'; g.textAlign = 'center'; g.fillText(hm, 128, 50);
     g.font = '500 20px ui-monospace, Menlo, monospace';
     g.textAlign = 'left'; g.fillText('> ' + profileName, 14, 106);
-    g.textAlign = 'right'; g.fillText(d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }), 242, 106);
+    g.textAlign = 'right'; g.fillText(d.toLocaleDateString(LOC, { day: '2-digit', month: '2-digit' }), 242, 106);
     oledTex.needsUpdate = true;
   }
   const faceState = { mx: 0, pro: 0, lift: 0 };
@@ -361,7 +366,7 @@ function initThree() {
   const pick = []; // meshes for raycasting
   const state = { mix: model === 'pro' ? 1 : 0, p: 0, explode: 0, mx: 0, my: 0, tmx: 0, tmy: 0, hover: -1, profile: '', wave: 0, flash: new Array(15).fill(0) };
 
-  new GLTFLoader().load('assets/divdeck.glb?v=24', (gltf) => {
+  new GLTFLoader().load(`${ASSETS}divdeck.glb?v=24`, (gltf) => {
     const get = (n) => { const m = gltf.scene.getObjectByName(n); m.geometry = toCreasedNormals(m.geometry, THREE.MathUtils.degToRad(35)); return m; };
     const tray = get('tray'); tray.material = mat.tray; layers.tray.add(tray);
     const lid = get('lid'); lid.material = mat.lid; layers.plate.add(lid);
@@ -607,7 +612,7 @@ function initThree() {
       if (proFrame++ % 2 === 0) drawScreen(wave, t, lp, state.hover, state.flash);
     }
 
-    if ((proFrame & 63) === 0) drawOled(PROFILE_NAMES[state.profile] || 'Padrão');
+    if ((proFrame & 63) === 0) drawOled(PROFILE_NAMES[state.profile] || PROFILE_NAMES.default);
     // captions
     captions.forEach((el) => {
       const [a, b] = el.dataset.at.split(',').map(Number);
@@ -633,7 +638,7 @@ if (!reduceMotion) {
     [...group.children].forEach((el, i) => sc.reveal(el, { delay: i * 90, distance: '32px', duration: 850, ease: 'quartOut' }));
   });
 }
-sc.counter('[data-count]', { duration: 1800, ease: 'quartOut', formatter: (n) => n.toLocaleString('pt-BR') })
+sc.counter('[data-count]', { duration: 1800, ease: 'quartOut', formatter: (n) => n.toLocaleString(LOC) })
   .progress('.steps .step', { start: 0.85, end: 0.45 });
 
 if (finePointer && !reduceMotion) {
@@ -679,7 +684,7 @@ fetch('https://api.github.com/repos/isaacviannadev/div-deck/releases/latest')
     const v = rel.tag_name.replace(/^v/, '');
     if (mac) document.getElementById('dl-mac').href = mac.browser_download_url;
     if (win) document.getElementById('dl-win').href = win.browser_download_url;
-    document.getElementById('version').textContent = `Versão ${v} · ${new Date(rel.published_at).toLocaleDateString('pt-BR')}`;
+    document.getElementById('version').textContent = `${tr('Versão', 'Version')} ${v} · ${new Date(rel.published_at).toLocaleDateString(LOC)}`;
     // the app ships the deck firmwares; their versions are in the image names
     const fw = (re) => (find(re)?.name.match(/_firmware_([\d.]+)_/) || [])[1];
     const setV = (id, val) => { const el = document.getElementById(id); if (el && val) el.textContent = val; };
@@ -688,9 +693,9 @@ fetch('https://api.github.com/repos/isaacviannadev/div-deck/releases/latest')
     if (mine) {
       document.querySelectorAll('.hero-dl').forEach((a) => {
         a.href = mine.browser_download_url;
-        a.querySelector('span').textContent = isWin ? 'Baixar para Windows' : 'Baixar para Mac';
+        a.querySelector('span').textContent = isWin ? tr('Baixar para Windows', 'Download for Windows') : tr('Baixar para Mac', 'Download for Mac');
       });
-      document.getElementById('hero-meta').textContent = `Versão ${v} · ${(mine.size / 1048576).toFixed(1)} MB · grátis`;
+      document.getElementById('hero-meta').textContent = `${tr('Versão', 'Version')} ${v} · ${(mine.size / 1048576).toFixed(1)} MB · ${tr('grátis', 'free')}`;
     }
   })
   .catch(() => {});
@@ -717,7 +722,11 @@ if (typeof packDialog?.showModal === 'function') {
   const tabs = [...document.querySelectorAll('[data-app-shot]')];
   const shots = [...document.querySelectorAll('.app-frame img')];
   const cap = document.getElementById('app-cap');
-  const caps = [
+  const caps = EN ? [
+    'Every key in four steps: action, settings, look and summary. Test it right away, without leaving the editor.',
+    'On the Touch every key shows an icon, a name and a colour. Pick the screen background per profile.',
+    'All your decks in one place: name, profile, profile key, OLED screen and firmware version, with one-click updates.',
+  ] : [
     'Cada tecla em quatro passos: ação, configuração, aparência e resumo. Teste na hora, sem sair do editor.',
     'No Touch, cada tecla mostra ícone, nome e cor. Escolha o fundo da tela por perfil.',
     'Todos os decks num só lugar: nome, perfil, tecla de perfil, tela OLED e a versão do firmware, com atualização num clique.',
