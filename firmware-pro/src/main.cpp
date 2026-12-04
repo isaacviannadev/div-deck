@@ -29,6 +29,7 @@
 //   LCD 1 VCC->5V  2 GND  3 CS->10  4 RESET->3V3  5 DC->9  6 SDI->11  7 SCK->12  8 LED->15
 //   9 SDO free  10 T_CLK->12  11 T_CS->3  12 T_DIN->11  13 T_DO->13  14 T_IRQ free
 
+#include "soc/usb_serial_jtag_struct.h"
 #include <Arduino.h>
 #include <LovyanGFX.hpp>
 #include <Preferences.h>
@@ -121,6 +122,7 @@ static int8_t touched = -1;
 static bool locked = false;
 static bool waiting = true;        // no app connected: the grid is hidden behind the "open the app" screen
 static bool hostSeen = false;      // got a HELLO/PING since boot
+static uint32_t lastHostByte = 0;  // any byte from the computer (see usbKick)
 static inline bool covered() { return locked || waiting; }       // swipe down from the top edge: screen locked, logo animation
 static uint32_t lockFrame = 0;
 // status bar (like a phone): time, profile, date. The app sends the local time and what to show.
@@ -746,10 +748,40 @@ static void pollSerial() {
   static uint16_t len = 0;
   while (Serial.available()) {
     char ch = Serial.read();
+    lastHostByte = millis();
     if (ch == '\r') continue;
     if (ch == '\n') { buf[len] = '\0'; if (hostSeen) lastPing = millis(); handleLine(buf); len = 0; }   // any line from the app proves it is there
     else if (len < sizeof(buf) - 1) buf[len++] = ch;
   }
+}
+
+// USB "replug" without touching the cable. After a computer boots, macOS sometimes can't open the
+// deck's port ("Device error") until the cable is pulled and plugged again. If the computer is on the
+// bus (USB frames arrive) but nothing has talked to us for a while, drop the D+ pull-up for a moment:
+// the computer sees an unplug + plug and sets the port up from scratch. The app sends PING every 2 s,
+// so this never fires while it is connected. Every 20 s for the first 3 min the computer is on the
+// bus, then every 5 min (the app may only start after login).
+static void usbKick() {
+  static uint32_t lastKick = 0, onBusSince = 0, offSince = 0;
+  static bool off = false;
+  uint32_t now = millis();
+  if (!HWCDC::isPlugged()) {             // no USB frames: computer off/asleep, or our own kick
+    if (!off) { off = true; offSince = now; }
+    return;
+  }
+  if (off) {
+    off = false;
+    // only a long silence means a computer that (re)started; a kick drops the bus for ~1 s
+    if (now - offSince > 5000) { onBusSince = now; lastKick = now; }
+  }
+  uint32_t gap = (now - onBusSince) < 180000 ? 20000 : 300000;
+  if (now - lastHostByte < gap || now - lastKick < gap) return;
+  lastKick = now;
+  USB_SERIAL_JTAG.conf0.pad_pull_override = 1;
+  USB_SERIAL_JTAG.conf0.dp_pullup = 0;
+  delay(200);
+  USB_SERIAL_JTAG.conf0.dp_pullup = 1;
+  USB_SERIAL_JTAG.conf0.pad_pull_override = 0;
 }
 
 // ---------------------------------------------------------------- main
@@ -776,6 +808,7 @@ void loop() {
   static uint32_t lastTouch = 0;
   uint32_t now = millis();
   pollSerial();
+  usbKick();
   if (now - lastTouch >= 15) { lastTouch = now; pollTouch(); }
   static uint32_t lastClock = 0;
   if (now - lastClock >= 1000) {
