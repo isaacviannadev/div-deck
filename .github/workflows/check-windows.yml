@@ -1,0 +1,24 @@
+name: Check Windows
+# compiles the Rust side on Windows (no release): push to a branch whose name starts with "win"
+on:
+  push:
+    branches: ["win*"]
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri -> target
+      - name: cargo check
+        working-directory: app/src-tauri
+        run: |
+          New-Item -ItemType Directory -Force ../dist | Out-Null
+          cargo check
+      - name: Store apps (what the app lists)
+        shell: powershell
+        run: |
+          $pk=@{}; Get-AppxPackage | ForEach-Object { $pk[$_.PackageFamilyName]=$_.InstallLocation }
+          Get-StartApps | Where-Object { $_.AppID -like '*!*' } | Select-Object -First 15 | Format-Table -AutoSize

@@ -1,7 +1,8 @@
 //! Macro recorder: captures what the user types/clicks (with timing) and turns it into the steps of
 //! a Sequence. Flow: the editor arms the recorder; the first press of any deck key starts it,
 //! the next one stops it (the deck is a serial device, so its own presses never pollute the
-//! recording). On macOS this needs the "Input Monitoring" permission (listen-only event tap).
+//! recording). On macOS this needs the "Input Monitoring" permission (listen-only event tap); on Windows it
+//! uses low-level hooks.
 
 use crate::config::Action;
 use serde::Serialize;
@@ -17,7 +18,7 @@ pub enum State {
 
 /// One captured input: a key (macOS key code) or a mouse button, pressed or released.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 pub enum Input {
     Key(u16),
     Mouse(u8), // 0 left, 1 right, 2 middle
@@ -72,6 +73,18 @@ pub fn has_access(request: bool) -> bool {
 }
 
 /// Modifier key codes become named keys, so playback sets the modifier flags properly.
+/// Codes are the OS's own: macOS key codes, Windows virtual-key codes (what playback sends back).
+#[cfg(windows)]
+fn key_name(code: u16) -> String {
+    match code {
+        0x5B | 0x5C => "Meta".into(),
+        0x10 | 0xA0 | 0xA1 => "Shift".into(),
+        0x12 | 0xA4 | 0xA5 => "Alt".into(),
+        0x11 | 0xA2 | 0xA3 => "Control".into(),
+        c => format!("code:{c}"),
+    }
+}
+#[cfg(not(windows))]
 fn key_name(code: u16) -> String {
     match code {
         54 | 55 => "Meta".into(),
@@ -317,14 +330,140 @@ mod imp {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+/// Windows: low-level keyboard and mouse hooks (no permission needed). Events the app itself
+/// injects (macro playback) carry the "injected" flag and are skipped.
+#[cfg(windows)]
+mod imp {
+    use super::{Ev, Input};
+    use std::{
+        collections::HashSet,
+        sync::{mpsc, Mutex},
+        thread,
+        time::{Duration, Instant},
+    };
+    use windows_sys::Win32::{
+        Foundation::{LPARAM, LRESULT, WPARAM},
+        System::{LibraryLoader::GetModuleHandleW, Threading::GetCurrentThreadId},
+        UI::WindowsAndMessaging::{
+            CallNextHookEx, GetMessageW, PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx, KBDLLHOOKSTRUCT,
+            LLKHF_INJECTED, LLMHF_INJECTED, MSG, MSLLHOOKSTRUCT, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP,
+            WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_QUIT, WM_RBUTTONDOWN, WM_RBUTTONUP,
+            WM_SYSKEYDOWN, WM_SYSKEYUP,
+        },
+    };
+
+    struct Sink {
+        t0: Instant,
+        events: Vec<Ev>,
+        down: HashSet<u16>, // keys held: Windows repeats WM_KEYDOWN while a key is held
+    }
+    static SINK: Mutex<Option<Sink>> = Mutex::new(None);
+    static THREAD: Mutex<Option<(u32, thread::JoinHandle<()>)>> = Mutex::new(None);
+
+    fn push(input: Input, down: bool) {
+        if let Ok(mut g) = SINK.lock() {
+            if let Some(s) = g.as_mut() {
+                if let Input::Key(c) = input {
+                    if down && !s.down.insert(c) {
+                        return; // auto-repeat
+                    }
+                    if !down {
+                        s.down.remove(&c);
+                    }
+                }
+                if s.events.len() < 5000 {
+                    let t = s.t0.elapsed().as_millis() as u32;
+                    s.events.push(Ev { t, input, down });
+                }
+            }
+        }
+    }
+
+    unsafe extern "system" fn kb_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+        if code >= 0 {
+            let k = unsafe { &*(lp as *const KBDLLHOOKSTRUCT) };
+            if k.flags & LLKHF_INJECTED == 0 {
+                match wp as u32 {
+                    WM_KEYDOWN | WM_SYSKEYDOWN => push(Input::Key(k.vkCode as u16), true),
+                    WM_KEYUP | WM_SYSKEYUP => push(Input::Key(k.vkCode as u16), false),
+                    _ => {}
+                }
+            }
+        }
+        unsafe { CallNextHookEx(std::ptr::null_mut(), code, wp, lp) }
+    }
+
+    unsafe extern "system" fn mouse_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+        if code >= 0 {
+            let m = unsafe { &*(lp as *const MSLLHOOKSTRUCT) };
+            if m.flags & LLMHF_INJECTED == 0 {
+                let ev = match wp as u32 {
+                    WM_LBUTTONDOWN => Some((0, true)),
+                    WM_LBUTTONUP => Some((0, false)),
+                    WM_RBUTTONDOWN => Some((1, true)),
+                    WM_RBUTTONUP => Some((1, false)),
+                    WM_MBUTTONDOWN => Some((2, true)),
+                    WM_MBUTTONUP => Some((2, false)),
+                    _ => None,
+                };
+                if let Some((b, d)) = ev {
+                    push(Input::Mouse(b), d);
+                }
+            }
+        }
+        unsafe { CallNextHookEx(std::ptr::null_mut(), code, wp, lp) }
+    }
+
+    pub fn listen_access(_request: bool) -> bool {
+        true
+    }
+
+    pub fn start() -> Result<(), String> {
+        stop();
+        *SINK.lock().unwrap() = Some(Sink { t0: Instant::now(), events: vec![], down: HashSet::new() });
+        let (tx, rx) = mpsc::channel::<Result<u32, String>>();
+        let handle = thread::Builder::new()
+            .name("divdeck-recorder".into())
+            .spawn(move || unsafe {
+                let hmod = GetModuleHandleW(std::ptr::null());
+                let kb = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb_hook), hmod, 0);
+                let ms = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), hmod, 0);
+                if kb.is_null() || ms.is_null() {
+                    if !kb.is_null() { UnhookWindowsHookEx(kb); }
+                    if !ms.is_null() { UnhookWindowsHookEx(ms); }
+                    let _ = tx.send(Err("não foi possível ler o teclado".into()));
+                    return;
+                }
+                let _ = tx.send(Ok(GetCurrentThreadId()));
+                // the hooks run inside this thread's message loop
+                let mut msg: MSG = std::mem::zeroed();
+                while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {}
+                UnhookWindowsHookEx(kb);
+                UnhookWindowsHookEx(ms);
+            })
+            .map_err(|e| e.to_string())?;
+        let tid = rx.recv_timeout(Duration::from_secs(3)).map_err(|_| "gravador".to_string())??;
+        *THREAD.lock().unwrap() = Some((tid, handle));
+        Ok(())
+    }
+
+    pub fn stop() -> Vec<Ev> {
+        if let Some((tid, h)) = THREAD.lock().unwrap().take() {
+            unsafe { PostThreadMessageW(tid, WM_QUIT, 0, 0) };
+            let _ = h.join();
+        }
+        SINK.lock().unwrap().take().map(|s| s.events).unwrap_or_default()
+    }
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
 mod imp {
     use super::Ev;
     pub fn listen_access(_request: bool) -> bool {
         true
     }
     pub fn start() -> Result<(), String> {
-        Err("a gravação de macros ainda só existe no macOS".into())
+        Err("a gravação de macros ainda não existe neste sistema".into())
     }
     pub fn stop() -> Vec<Ev> {
         vec![]

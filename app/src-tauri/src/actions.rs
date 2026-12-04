@@ -239,7 +239,8 @@ fn shell(command: &str) -> Result<(), String> {
 fn open_app(path: &str, name: &str) -> Result<(), String> {
     // path is a Start-menu .lnk or an .exe; built-in presets only carry the app name,
     // so look that up among the Start-menu shortcuts.
-    if std::path::Path::new(path).exists() {
+    // Store apps: "shell:AppsFolder\\<AppID>"
+    if path.starts_with("shell:") || std::path::Path::new(path).exists() {
         return spawn("explorer.exe", &[path]);
     }
     let want = name.to_lowercase();

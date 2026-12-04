@@ -96,15 +96,68 @@ pub fn list() -> Vec<AppInfo> {
             }
         }
     }
+    // scanning + PowerShell takes a second or two: keep the list for a minute
+    static CACHE: std::sync::Mutex<Option<(std::time::Instant, Vec<AppInfo>)>> = std::sync::Mutex::new(None);
+    if let Some((at, v)) = CACHE.lock().unwrap().as_ref() {
+        if at.elapsed() < std::time::Duration::from_secs(60) {
+            return v.clone();
+        }
+    }
     let mut out = vec![];
     for var in ["ProgramData", "APPDATA"] {
         if let Some(base) = std::env::var_os(var) {
             scan_lnk(&PathBuf::from(base).join("Microsoft/Windows/Start Menu/Programs"), 2, &mut out);
         }
     }
+    out.extend(store_apps());
     out.sort_by_key(|a| a.name.to_lowercase());
     out.dedup_by(|a, b| a.name.eq_ignore_ascii_case(&b.name));
+    *CACHE.lock().unwrap() = Some((std::time::Instant::now(), out.clone()));
     out
+}
+
+/// Windows: Microsoft Store / built-in apps (Calculator, Photos, Settings, WhatsApp…) have no
+/// .lnk in the Start menu. Get-StartApps lists them with their AppID; they open through
+/// "shell:AppsFolder\<AppID>". `bundle_id` is the exe from the package manifest
+/// (e.g. "CalculatorApp"), which is what the frontmost-app watcher reports.
+#[cfg(windows)]
+fn store_apps() -> Vec<AppInfo> {
+    use std::os::windows::process::CommandExt;
+    const PS: &str = r#"$ErrorActionPreference='SilentlyContinue'
+[Console]::OutputEncoding=[Text.Encoding]::UTF8
+$pk=@{}; Get-AppxPackage | ForEach-Object { $pk[$_.PackageFamilyName]=$_.InstallLocation }
+$list=@(Get-StartApps | Where-Object { $_.AppID -like '*!*' } | ForEach-Object {
+  $fam,$aid = $_.AppID -split '!',2; $exe=$null; $loc=$pk[$fam]
+  if ($loc) {
+    [xml]$m = Get-Content -LiteralPath (Join-Path $loc 'AppxManifest.xml')
+    $a = @($m.Package.Applications.Application) | Where-Object { $_.Id -eq $aid } | Select-Object -First 1
+    if ($a.Executable) { $exe=[IO.Path]::GetFileNameWithoutExtension($a.Executable) }
+  }
+  [pscustomobject]@{n=$_.Name; id=$_.AppID; exe=$exe}
+})
+ConvertTo-Json -InputObject $list -Compress"#;
+    #[derive(serde::Deserialize)]
+    struct Row {
+        n: String,
+        id: String,
+        exe: Option<String>,
+    }
+    let out = Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", PS])
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .output();
+    let Ok(out) = out else { return vec![] };
+    let rows: Vec<Row> = serde_json::from_slice(&out.stdout).unwrap_or_default();
+    rows.into_iter()
+        .filter(|r| !r.n.is_empty())
+        .map(|r| AppInfo {
+            name: r.n,
+            path: format!("shell:AppsFolder\\{}", r.id),
+            // "ApplicationFrameHost"-style hosts are not useful ids
+            bundle_id: r.exe.filter(|e| !e.is_empty()),
+            icon: None,
+        })
+        .collect()
 }
 
 /// Convert an .icns to a 64 px PNG (cached) and return it as a data URL.
@@ -166,9 +219,68 @@ pub fn frontmost_app() -> Option<(String, String)> {
             return None;
         }
         let path = String::from_utf16_lossy(&buf[..len as usize]);
-        let stem = Path::new(&path).file_stem()?.to_string_lossy().to_string();
+        let mut stem = Path::new(&path).file_stem()?.to_string_lossy().to_string();
+        // Store apps (Calculator…) live inside an ApplicationFrameHost window: report the app
+        // whose window is inside it instead
+        if stem.eq_ignore_ascii_case("ApplicationFrameHost") {
+            if let Some(inner) = hosted_app(hwnd, pid) {
+                stem = inner;
+            }
+        }
         Some((stem.clone(), stem))
     }
+}
+
+#[cfg(windows)]
+unsafe fn exe_stem(pid: u32) -> Option<String> {
+    use windows_sys::Win32::{
+        Foundation::CloseHandle,
+        System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION},
+    };
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() {
+            return None;
+        }
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut len);
+        CloseHandle(h);
+        if ok == 0 {
+            return None;
+        }
+        let path = String::from_utf16_lossy(&buf[..len as usize]);
+        Some(Path::new(&path).file_stem()?.to_string_lossy().to_string())
+    }
+}
+
+/// The process of the first child window of `frame` that belongs to another process.
+#[cfg(windows)]
+unsafe fn hosted_app(frame: windows_sys::Win32::Foundation::HWND, frame_pid: u32) -> Option<String> {
+    use windows_sys::Win32::{
+        Foundation::{HWND, LPARAM},
+        UI::WindowsAndMessaging::{EnumChildWindows, GetWindowThreadProcessId},
+    };
+    struct Find {
+        frame_pid: u32,
+        found: u32,
+    }
+    unsafe extern "system" fn each(child: HWND, lp: LPARAM) -> windows_sys::core::BOOL {
+        let f = unsafe { &mut *(lp as *mut Find) };
+        let mut pid = 0u32;
+        unsafe { GetWindowThreadProcessId(child, &mut pid) };
+        if pid != 0 && pid != f.frame_pid {
+            f.found = pid;
+            return 0; // stop
+        }
+        1
+    }
+    let mut f = Find { frame_pid, found: 0 };
+    unsafe { EnumChildWindows(frame, Some(each), &mut f as *mut Find as LPARAM) };
+    if f.found == 0 {
+        return None;
+    }
+    unsafe { exe_stem(f.found) }
 }
 
 #[cfg(not(any(target_os = "macos", windows)))]
