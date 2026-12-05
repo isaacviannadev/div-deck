@@ -1,9 +1,10 @@
 name: CI
-# Every push and every PR: type-checks the app (tsc), compiles the Rust side on macOS and Windows
+# Every push (so every PR too): type-checks the app (tsc), compiles the Rust side on macOS and Windows
 # (cargo check, no bundle) and builds the three firmwares (pio run). Nothing is published.
+# (a PR from a branch of this repo shows the push run's results, so no separate pull_request
+# trigger: it would run everything twice)
 on:
   push:
-  pull_request:
   workflow_dispatch:
 
 # a new push to the same branch cancels the run still going for the old one
