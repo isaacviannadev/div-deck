@@ -1,0 +1,84 @@
+name: CI
+# Every push (so every PR too): type-checks the app (tsc), compiles the Rust side on macOS and Windows
+# (cargo check, no bundle) and builds the three firmwares (pio run). Nothing is published.
+# (a PR from a branch of this repo shows the push run's results, so no separate pull_request
+# trigger: it would run everything twice)
+on:
+  push:
+  workflow_dispatch:
+
+# a new push to the same branch cancels the run still going for the old one
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  app-tsc:
+    name: App (tsc)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Install deps
+        working-directory: app
+        run: npm ci --no-audit --no-fund
+      - name: tsc
+        working-directory: app
+        run: npx tsc --noEmit
+
+  tauri-check:
+    name: Tauri (cargo check, ${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri -> target
+          # only main saves the cache, so branches don't evict each other (they still read it)
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: cargo check
+        working-directory: app/src-tauri
+        shell: bash
+        # tauri's build script needs frontendDist (../dist) to exist; an empty folder is enough
+        run: |
+          mkdir -p ../dist
+          cargo check
+
+  firmware:
+    name: Firmware (${{ matrix.dir }})
+    strategy:
+      fail-fast: false
+      matrix:
+        dir: [firmware, firmware-pro, firmware-pro43]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: .github/workflows/ci.yml
+      - name: Cache PlatformIO (toolchains, platforms, libs)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            ${{ matrix.dir }}/.pio/libdeps
+          key: pio-${{ matrix.dir }}-${{ hashFiles(format('{0}/platformio.ini', matrix.dir)) }}
+          restore-keys: pio-${{ matrix.dir }}-
+      - name: Install PlatformIO
+        run: pip install platformio
+      - name: pio run
+        run: pio run -d ${{ matrix.dir }}
