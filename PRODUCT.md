@@ -26,7 +26,7 @@ Desk setups: monitor arms (35 mm pole clamp with magnets) or standing on the des
 - Pro: status bar (time/date/profile), swipe-down lock screen, waiting screen until the app connects. MX: optional 0.96" OLED pod with time/date/profile.
 - Hosting: static GitHub Pages (`docs/`), bundle built with esbuild from `web/` (three.js 3D model, scroll-craft). Downloads link to the latest GitHub release (macOS universal .dmg, Windows x64 setup).
 - Language: Portuguese (Brazil-leaning, as the current copy).
-- **Not sold yet:** waitlist only. The waitlist mechanism (form service / email) is an open decision. No prices.
+- **Not sold yet:** waitlist only, collected with a Google Form (opens in a new tab, `?hl=pt-BR` on the Portuguese site and `?hl=en` on the English one). No prices.
 
 ## Brand Commitments
 - Names: **DIV Deck MX** (the standard model, renamed from "DIV Deck") and **DIV Deck Touch**; the app is "DIV Deck"; company DIV Tecnologia.
