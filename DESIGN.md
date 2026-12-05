@@ -9,7 +9,7 @@ Dark product story (the owner preferred it over the light "print plate" experime
   (hero, keys, inside/exploded, light, swappable faces/covers, profiles). Model switch MX / Touch.
 - Faces: pictures of the real printed faces/covers (docs/assets/faces) laid on the 3D parts.
 - Sections: models (MX, Touch, Pro em breve) with faces and covers, start, features, profiles,
-  download + waitlist (mailto contato@divtecnologia.com.br), FAQ.
+  download + waitlist (Google Form, opened in a new tab; also linked from the models and the FAQ), FAQ.
 
 ## Fotos dos modelos e embalagens
 
