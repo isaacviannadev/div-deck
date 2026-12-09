@@ -111,8 +111,9 @@ export async function drawKeyIcon(g: CanvasRenderingContext2D, k: KeyConfig, siz
 // 86 x 96 RGB565 big-endian. Same look as the tiles in the app, much nicer than the deck's own fonts.
 
 export const FACE_W = 86, FACE_H = 90;
-/** DIV Deck Pro (4.3"): the same face drawn 1.55x bigger; its corners are cut on the deck, over the wallpaper. */
-export const FACE_L_W = 133, FACE_L_H = 140;
+/** DIV Deck Pro (4.3"): its own 140 x 130 face, drawn at that size (not scaled up); the corners
+ *  are cut on the deck, over the wallpaper. Must match FACE_W/FACE_H/FACE_R in firmware-pro43. */
+export const FACE_L_W = 140, FACE_L_H = 130;
 const FACE_VERSION = "f3";   // keep: changing it makes every deck download all its tile faces again
 
 const SANS = '-apple-system, "SF Pro Text", "Segoe UI", system-ui, sans-serif';
@@ -161,8 +162,8 @@ export function isEmptyKey(k: KeyConfig): boolean {
 }
 
 /** Tile whose whole background is a picture, with the name over a soft shade at the bottom. */
-async function drawImageFace(g: CanvasRenderingContext2D, k: KeyConfig, label: string): Promise<void> {
-  const W = FACE_W, H = FACE_H, R = 15;
+async function drawImageFace(g: CanvasRenderingContext2D, k: KeyConfig, label: string, W = FACE_W, H = FACE_H): Promise<void> {
+  const z = H / FACE_H, R = 15 * z;
   const img = await loadImg(k.bgImage!);
   const s = Math.max(W / img.naturalWidth, H / img.naturalHeight);
   const dw = img.naturalWidth * s, dh = img.naturalHeight * s;
@@ -179,21 +180,21 @@ async function drawImageFace(g: CanvasRenderingContext2D, k: KeyConfig, label: s
   if (label) {
     g.fillStyle = "rgba(255,255,255,.97)"; g.textAlign = "center"; g.textBaseline = "alphabetic";
     g.shadowColor = "rgba(0,0,0,.55)"; g.shadowBlur = 3; g.shadowOffsetY = 1;
-    const t = fitText(g, label, W - 10, [11.5, 11, 10.5, 10], 600, SANS);
-    g.fillText(t, W / 2, H - 10);
+    const t = fitText(g, label, W - 10 * z, [11.5, 11, 10.5, 10].map((v) => v * z), 600, SANS);
+    g.fillText(t, W / 2, H - 10 * z);
     g.shadowColor = "transparent";
   }
 }
 
 /** Draws one tile face (also usable for previews). Returns false for an empty key.
  *  `bg` is the profile's background colour: it fills the corners outside the rounded tile. */
-export async function drawFace(g: CanvasRenderingContext2D, k: KeyConfig, profiles: Profile[], apps: AppInfo[], bg = "000000"): Promise<boolean> {
-  const W = FACE_W, H = FACE_H, R = 15;
+export async function drawFace(g: CanvasRenderingContext2D, k: KeyConfig, profiles: Profile[], apps: AppInfo[], bg = "000000", W = FACE_W, H = FACE_H): Promise<boolean> {
+  const z = H / FACE_H, R = 15 * z;   // z: the Pro's bigger face, same proportions
   const a = k.action;
   g.fillStyle = `#${bg}`; g.fillRect(0, 0, W, H);
   if (isEmptyKey(k)) return false;
   if (k.bgImage) {
-    try { await drawImageFace(g, k, k.showLabel === false ? "" : faceLabel(k, profiles)); return true; }
+    try { await drawImageFace(g, k, k.showLabel === false ? "" : faceLabel(k, profiles), W, H); return true; }
     catch { /* broken picture: fall back to the normal tile */ }
   }
   const base = rgbOf(k.color);
@@ -207,37 +208,37 @@ export async function drawFace(g: CanvasRenderingContext2D, k: KeyConfig, profil
   const hi = g.createLinearGradient(0, 0, 0, H * 0.55);
   hi.addColorStop(0, "rgba(255,255,255,.20)"); hi.addColorStop(1, "rgba(255,255,255,0)");
   g.beginPath(); g.roundRect(0.5, 0.5, W - 1, H * 0.55, [R, R, 6, 6]); g.fillStyle = hi; g.fill();
-  g.beginPath(); g.roundRect(1, 1, W - 2, H - 2, R - 0.5); g.strokeStyle = "rgba(255,255,255,.16)"; g.lineWidth = 1; g.stroke();
+  g.beginPath(); g.roundRect(1, 1, W - 2, H - 2, R - 0.5); g.strokeStyle = "rgba(255,255,255,.16)"; g.lineWidth = z > 1 ? 1.4 : 1; g.stroke();
 
   const light = lumOf(base) > 0.72;
   const fg = light ? "#111" : "#fff";
   const label = faceLabel(k, profiles);
-  const cy = label ? 37 : H / 2;
+  const cy = label ? 37 * z : H / 2;
 
   // picture: app icon / brand / emoji / own image, else the action's symbol
-  const PIC = label ? 44 : 52;
+  const PIC = Math.round((label ? 44 : 52) * z);
   const c = document.createElement("canvas"); c.width = c.height = PIC * 2;
   const pg = c.getContext("2d")!;
   let drawn = false;
   try { drawn = await drawKeyIcon(pg, k, PIC * 2, apps); } catch { drawn = false; }
   if (drawn) {
     g.save();
-    g.shadowColor = "rgba(0,0,0,.35)"; g.shadowBlur = 6; g.shadowOffsetY = 2;
+    g.shadowColor = "rgba(0,0,0,.35)"; g.shadowBlur = 6 * z; g.shadowOffsetY = 2 * z;
     g.drawImage(c, (W - PIC) / 2, cy - PIC / 2, PIC, PIC);
     g.restore();
   } else if (a.type === "shortcut" && a.key) {
     const t = formatShortcut(a.mods, a.key);
     g.fillStyle = fg; g.textAlign = "center"; g.textBaseline = "middle";
-    const txt = fitText(g, t, W - 14, [24, 21, 18, 15, 13], 700, SANS_D);
-    g.fillText(txt, W / 2, cy + 1);
+    const txt = fitText(g, t, W - 14 * z, [24, 21, 18, 15, 13].map((v) => v * z), 700, SANS_D);
+    g.fillText(txt, W / 2, cy + z);
   } else if (a.type === "openApp" && a.name) {
     const words = a.name.split(/\s+/).filter(Boolean);
     const mono = (words.length >= 2 ? words[0][0] + words[1][0] : a.name.slice(0, 2));
     g.fillStyle = fg; g.textAlign = "center"; g.textBaseline = "middle";
-    g.font = `700 24px ${SANS_D}`;
-    g.fillText(mono.charAt(0).toUpperCase() + mono.slice(1), W / 2, cy + 1);
+    g.font = `700 ${24 * z}px ${SANS_D}`;
+    g.fillText(mono.charAt(0).toUpperCase() + mono.slice(1), W / 2, cy + z);
   } else {
-    const s = label ? 30 : 38;
+    const s = Math.round((label ? 30 : 38) * z);
     const img = await strokeIcon(actionIcon(a), s, fg);
     g.drawImage(img, (W - s) / 2, cy - s / 2, s, s);
   }
@@ -245,9 +246,9 @@ export async function drawFace(g: CanvasRenderingContext2D, k: KeyConfig, profil
   if (label) {
     g.fillStyle = light ? "rgba(0,0,0,.82)" : "rgba(255,255,255,.96)";
     g.textAlign = "center"; g.textBaseline = "alphabetic";
-    if (!light) { g.shadowColor = "rgba(0,0,0,.35)"; g.shadowBlur = 2; g.shadowOffsetY = 1; }
-    const t = fitText(g, label, W - 10, [11, 10.5, 10], 500, SANS);
-    g.fillText(t, W / 2, H - 11);
+    if (!light) { g.shadowColor = "rgba(0,0,0,.35)"; g.shadowBlur = 2 * z; g.shadowOffsetY = z; }
+    const t = fitText(g, label, W - 10 * z, [11, 10.5, 10].map((v) => v * z), z > 1 ? 600 : 500, SANS);
+    g.fillText(t, W / 2, H - 11 * z);
     g.shadowColor = "transparent";
   }
   return true;
@@ -256,13 +257,12 @@ export async function drawFace(g: CanvasRenderingContext2D, k: KeyConfig, profil
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 
 /** RGB565 big-endian with ordered dithering (smooth gradients on the 16-bit panel), base64.
- *  big: the DIV Deck Pro's 133 x 140 face (same drawing, scaled; corners filled with the tile colour). */
+ *  big: the DIV Deck Pro's 140 x 130 face (drawn at that size; corners filled with the tile colour). */
 async function renderFace(k: KeyConfig, profiles: Profile[], apps: AppInfo[], bg: string, big = false): Promise<string | null> {
   const W = big ? FACE_L_W : FACE_W, H = big ? FACE_L_H : FACE_H;
   const c = document.createElement("canvas"); c.width = W; c.height = H;
   const g = c.getContext("2d", { willReadFrequently: true })!;
-  if (big) g.scale(W / FACE_W, H / FACE_H);
-  if (!(await drawFace(g, k, profiles, apps, big ? k.color.replace("#", "").padEnd(6, "0").slice(0, 6) : bg))) return null;
+  if (!(await drawFace(g, k, profiles, apps, big ? k.color.replace("#", "").padEnd(6, "0").slice(0, 6) : bg, W, H))) return null;
   const px = g.getImageData(0, 0, W, H).data;
   const out = new Uint8Array(W * H * 2);
   for (let y = 0, o = 0; y < H; y++) {
@@ -310,7 +310,7 @@ export async function syncTileIcons(config: Config, apps: AppInfo[], proConnecte
     if (!hasPro) continue;
     map[`${p.id}#L`] = p.keys.map((k) => {
       if (isEmptyKey(k)) return null;
-      const h = hash(JSON.stringify(["L", faceKey(k, config.profiles, "000000")]));   // corners are cut on the deck: no background in it
+      const h = hash(JSON.stringify(["L2", faceKey(k, config.profiles, "000000")]));   // L2: 140 x 130 (firmware 0.2+)   // corners are cut on the deck: no background in it
       todo.set(h, () => renderFace(k, config.profiles, apps, bg, true));
       return h;
     });

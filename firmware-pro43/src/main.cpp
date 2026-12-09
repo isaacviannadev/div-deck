@@ -70,11 +70,45 @@ static const int8_t PIN_RGB_BITS[16] = {14, 38, 18, 17, 10, 39, 0, 45, 48, 47, 2
 // sprites, faces from the app (big-endian RGB565) and the screen all share one layout. The panel
 // still gets the right bits: its data pins are wired to the bus with the two bytes swapped.
 static esp_lcd_panel_handle_t panel = nullptr;
-static uint16_t *fb = nullptr;              // what the panel shows (PSRAM, read through bounce buffers)
+// Two frame buffers: everything is drawn into the back one (fb), then present() hands it to the
+// panel at the next vsync and brings the new back buffer up to date. Nothing is ever written to
+// the buffer being scanned out, so moving wallpapers don't tear.
+static uint16_t *fbs[2] = {nullptr, nullptr};
+static int frontIx = 0;
+static uint16_t *fb = nullptr;              // the back buffer (PSRAM)
+static SemaphoreHandle_t vsyncSem = nullptr;
+static int dX0 = SCR_W, dY0 = SCR_H, dX1 = 0, dY1 = 0;   // what changed in fb since the last present (fb coords)
+static bool flippedFb();
+static inline void markFb(int x0, int y0, int x1, int y1) {
+  dX0 = min(dX0, max(0, x0)); dY0 = min(dY0, max(0, y0)); dX1 = max(dX1, min(SCR_W, x1)); dY1 = max(dY1, min(SCR_H, y1));
+}
+static void markScreen(int x, int y, int w, int h) {   // screen coordinates (rotation applied)
+  if (flippedFb()) markFb(SCR_W - x - w, SCR_H - y - h, SCR_W - x, SCR_H - y);
+  else markFb(x, y, x + w, y + h);
+}
+static bool IRAM_ATTR onVsync(esp_lcd_panel_handle_t, const esp_lcd_rgb_panel_event_data_t *, void *) {
+  BaseType_t woke = pdFALSE;
+  xSemaphoreGiveFromISR(vsyncSem, &woke);
+  return woke == pdTRUE;
+}
 static LGFX_Sprite scr;                     // draws straight onto fb (lock screen, splash)
 static LGFX_Sprite tft;                     // the tiles layer (same size as the screen)
 static uint8_t *tileAlpha = nullptr;        // per pixel: 255 tile, 0 background, between = rounded edge
 static bool flipped = false;                // rotation: true = turned 180 degrees
+static bool flippedFb() { return flipped; }
+static void present() {
+  if (!panel || dX1 <= dX0 || dY1 <= dY0) return;
+  uint16_t *done = fb;
+  xSemaphoreTake(vsyncSem, 0);
+  esp_lcd_panel_draw_bitmap(panel, 0, 0, SCR_W, SCR_H, done);   // a frame buffer: switches at the next vsync
+  xSemaphoreTake(vsyncSem, pdMS_TO_TICKS(80));
+  frontIx ^= 1;
+  fb = fbs[frontIx ^ 1];
+  size_t n = (dX1 - dX0) * 2;
+  for (int y = dY0; y < dY1; y++) memcpy(fb + y * SCR_W + dX0, done + y * SCR_W + dX0, n);
+  scr.setBuffer(fb, SCR_W, SCR_H, 16);
+  dX0 = SCR_W; dY0 = SCR_H; dX1 = 0; dY1 = 0;
+}
 
 static bool displayInit() {
   esp_lcd_rgb_panel_config_t c = {};
@@ -84,7 +118,7 @@ static bool displayInit() {
   c.timings.hsync_pulse_width = 4; c.timings.hsync_back_porch = 8; c.timings.hsync_front_porch = 8;
   c.timings.vsync_pulse_width = 4; c.timings.vsync_back_porch = 8; c.timings.vsync_front_porch = 8;
   c.timings.flags.pclk_active_neg = PCLK_ACTIVE_NEG;
-  c.data_width = 16; c.bits_per_pixel = 16; c.num_fbs = 1;
+  c.data_width = 16; c.bits_per_pixel = 16; c.num_fbs = 2;
   c.bounce_buffer_size_px = SCR_W * 10;     // Waveshare's fix for the picture drifting under PSRAM load
   c.dma_burst_size = 64;
   c.hsync_gpio_num = PIN_HSYNC; c.vsync_gpio_num = PIN_VSYNC; c.de_gpio_num = PIN_DE;
@@ -94,10 +128,15 @@ static bool displayInit() {
   if (esp_lcd_new_rgb_panel(&c, &panel) != ESP_OK) return false;
   esp_lcd_panel_reset(panel);
   esp_lcd_panel_init(panel);
-  void *buf = nullptr;
-  if (esp_lcd_rgb_panel_get_frame_buffer(panel, 1, &buf) != ESP_OK || !buf) return false;
-  fb = (uint16_t *)buf;
-  memset(fb, 0, SCR_W * SCR_H * 2);
+  void *b0 = nullptr, *b1 = nullptr;
+  if (esp_lcd_rgb_panel_get_frame_buffer(panel, 2, &b0, &b1) != ESP_OK || !b0 || !b1) return false;
+  fbs[0] = (uint16_t *)b0; fbs[1] = (uint16_t *)b1;
+  memset(fbs[0], 0, SCR_W * SCR_H * 2); memset(fbs[1], 0, SCR_W * SCR_H * 2);
+  frontIx = 0; fb = fbs[1];
+  vsyncSem = xSemaphoreCreateBinary();
+  esp_lcd_rgb_panel_event_callbacks_t cbs = {};
+  cbs.on_vsync = onVsync;
+  esp_lcd_rgb_panel_register_event_callbacks(panel, &cbs, nullptr);
   scr.setColorDepth(16);
   scr.setBuffer(fb, SCR_W, SCR_H, 16);
   tft.setColorDepth(16);
@@ -150,10 +189,10 @@ struct Tile {
   char text[16];
   char icon[12];     // icon hash ("" = none): file /i/<hash>
 };
-// Tile faces: the app renders each whole tile (icon, text, anti-aliased) as a 133 x 140 RGB565
+// Tile faces: the app renders each whole tile (icon, text, anti-aliased) as a 140 x 130 RGB565
 // (big-endian) picture, cached in flash by hash; the rounded corners are cut here, over the
 // background. Without one the deck draws its own.
-static const int FACE_W = 133, FACE_H = 140, FACE_R = 23;
+static const int FACE_W = 140, FACE_H = 130, FACE_R = 22;   // must match the app (FACE_L_*)
 static const size_t ICON_BYTES = FACE_W * FACE_H * 2;
 static bool haveFace[KEYS];
 static uint16_t faceBuf[FACE_W * FACE_H];
@@ -389,13 +428,14 @@ static bool drawFace(uint8_t k, int x, int y) {   // into the tiles layer
 
 // ---------------------------------------------------------------- layout
 // 5 x 3 tiles of 133 x 140 with 12 px gaps, centred; the status bar sits above them.
-static const int GAP = 12, HDR_H = 28;
+// 800 x 480: a 48 px status bar, then 5 x 3 tiles of 140 x 130 with 14 px gaps, 22 px margins.
+static const int GAP = 14, HDR_H = 48;
 static const int GRID_W = COLS * FACE_W + (COLS - 1) * GAP, GRID_H = ROWS * FACE_H + (ROWS - 1) * GAP;
 static const int MARGIN = (SCR_W - GRID_W) / 2;
 static bool hdrOn() { return hdrMask & 1; }
 static int tileW() { return FACE_W; }
 static int tileH() { return FACE_H; }
-static int gridTop() { return hdrOn() ? SCR_H - 8 - GRID_H : (SCR_H - GRID_H) / 2; }
+static int gridTop() { return hdrOn() ? HDR_H : (SCR_H - GRID_H) / 2; }
 static int tileX(uint8_t k) { return MARGIN + (k % COLS) * (FACE_W + GAP); }
 static int tileY(uint8_t k) { return gridTop() + (k / COLS) * (FACE_H + GAP); }
 
@@ -582,6 +622,7 @@ static void buildMask() {
 static void composeRect(int x0, int y0, int w, int h, bool onlyBg = false) {
   x0 = max(0, x0); y0 = max(0, y0);
   int x1 = min(SCR_W, x0 + w), y1 = min(SCR_H, y0 + h);
+  markScreen(x0, y0, x1 - x0, y1 - y0);
   const uint16_t *lay = (const uint16_t *)tft.getBuffer();
   for (int y = y0; y < y1; y++) {
     const uint8_t *al = tileAlpha + y * SCR_W;
@@ -690,28 +731,40 @@ static void drawHeader() {
   if (band.width() != SCR_W || band.height() != bh) { band.deleteSprite(); band.setColorDepth(16); band.setPsram(false); band.createSprite(SCR_W, bh); }
   uint16_t *bb = (uint16_t *)band.getBuffer();
   if (!bb) return;
-  for (int y = 0; y < bh; y++) for (int x = 0; x < SCR_W; x++) bb[y * SCR_W + x] = bgAt(x, y);
+  bool lt = bgLight();
+  // the background, with a soft shade from the top on dark wallpapers (text stays readable)
+  for (int y = 0; y < bh; y++) {
+    uint8_t shade = (!lt && hdrOn()) ? (uint8_t)(110 * (bh - y) / bh) : 0;
+    for (int x = 0; x < SCR_W; x++) {
+      uint16_t v = bgAt(x, y);
+      bb[y * SCR_W + x] = shade ? blend(0, v, shade) : v;
+    }
+  }
   if (hdrOn()) {
     int y = bh / 2 + 1;
-    band.setFont(&fonts::FreeSans9pt7b);
-    bool lt = bgLight();
-    uint16_t fg = lt ? band.color565(0x1c, 0x1c, 0x20) : band.color565(0xee, 0xee, 0xf0), dim = lt ? band.color565(0x55, 0x55, 0x5a) : band.color565(0xb0, 0xb0, 0xb6);
+    uint16_t fg = lt ? band.color565(0x16, 0x16, 0x1a) : band.color565(0xff, 0xff, 0xff);
+    uint16_t dim = lt ? band.color565(0x4a, 0x4a, 0x50) : band.color565(0xc8, 0xc8, 0xd0);
     struct tm t; bool ok = nowTm(t);
-    char b[24];
+    char b[32];
+    int xl = MARGIN + 6, xr = SCR_W - MARGIN - 6;
     if ((hdrMask & 2) && ok) {
       snprintf(b, sizeof b, "%02d:%02d", t.tm_hour, t.tm_min);
-      band.setTextColor(fg); band.setTextDatum(middle_left); band.drawString(b, MARGIN + 2, y);
+      band.setFont(&fonts::FreeSansBold12pt7b); band.setTextColor(fg); band.setTextDatum(middle_left); band.drawString(b, xl, y);
     }
     if (hdrMask & 8 && profileName[0]) {
-      band.setTextColor(fg); band.setTextDatum(middle_center); band.drawString(profileName, SCR_W / 2, y);
+      band.setFont(&fonts::FreeSansBold12pt7b); band.setTextColor(fg); band.setTextDatum(middle_center);
+      String n = profileName;
+      while (n.length() > 1 && band.textWidth(n) > 360) n.remove(n.length() - 1);
+      band.drawString(n, SCR_W / 2, y);
     }
     if ((hdrMask & 4) && ok) {
-      snprintf(b, sizeof b, "%s %d %s", WD[t.tm_wday], t.tm_mday, MO[t.tm_mon]);
-      band.setTextColor(dim); band.setTextDatum(middle_right); band.drawString(b, SCR_W - MARGIN - 2, y);
+      snprintf(b, sizeof b, "%s, %d %s", WD[t.tm_wday], t.tm_mday, MO[t.tm_mon]);
+      band.setFont(&fonts::FreeSans12pt7b); band.setTextColor(dim); band.setTextDatum(middle_right); band.drawString(b, xr, y);
     }
     if (ok) lastMinute = t.tm_min;
   }
   for (int y = 0; y < bh; y++) for (int x = 0; x < SCR_W; x++) fbPut(x, y, bb[y * SCR_W + x]);
+  markScreen(0, 0, SCR_W, bh);
 }
 
 static void drawAll() {
@@ -768,6 +821,7 @@ static void saveWallPic(const char *hash, const uint8_t *data, size_t n) {
 static void applyBrightness() { /* the 4.3B backlight is on/off only (CH422G); nothing to dim */ }
 
 static void splash() {
+  markScreen(0, 0, SCR_W, SCR_H);
   scr.fillScreen(TFT_BLACK);
   int cx = SCR_W / 2, cy = SCR_H / 2 - 20;
   static const float r[12] = {1.55, 1.3, 1.7, 1.42, 1.38, 1.72, 1.28, 1.6, 1.68, 1.45, 1.58, 1.25};
@@ -794,6 +848,7 @@ static const float LOGO_R[LOGO_N] = {1.55, 1.3, 1.7, 1.42, 1.38, 1.72, 1.28, 1.6
 
 static void drawLockFrame(bool full) {
   int cx = scr.width() / 2, cy = scr.height() / 2 + 4;
+  if (full) markScreen(0, 0, SCR_W, SCR_H); else markScreen(cx - 64, cy - 48, 130, 130);
   scr.startWrite();
   if (full) {
     scr.fillScreen(TFT_BLACK);
@@ -1071,11 +1126,37 @@ static void handleLine(char *line) {
   }
 }
 
+// USB in: a task on the other core moves everything into a big PSRAM ring as it arrives, so a
+// tile face (~50 KB of IB lines) is never lost while this core is busy drawing a frame.
+static const size_t RX_RING = 256 * 1024;
+static uint8_t *rxRing = nullptr;
+static volatile size_t rxHead = 0, rxTail = 0;
+static void rxTask(void *) {
+  for (;;) {
+    int avail = Serial.available();
+    size_t used = (rxHead - rxTail + RX_RING) % RX_RING, room = RX_RING - 1 - used;
+    if (avail <= 0 || room == 0) { vTaskDelay(1); continue; }
+    size_t n = min<size_t>(min<size_t>(avail, room), RX_RING - rxHead);
+    n = Serial.read(rxRing + rxHead, n);
+    __sync_synchronize();
+    rxHead = (rxHead + n) % RX_RING;
+  }
+}
+static int rxRead() {
+  if (!rxRing) return Serial.available() ? Serial.read() : -1;
+  if (rxTail == rxHead) return -1;
+  int c = rxRing[rxTail];
+  __sync_synchronize();
+  rxTail = (rxTail + 1) % RX_RING;
+  return c;
+}
+static bool rxPending() { return rxRing && rxTail != rxHead; }
+
 static void pollSerial() {
   static char buf[1280];
   static uint16_t len = 0;
-  while (Serial.available()) {
-    char ch = Serial.read();
+  for (int c; (c = rxRead()) >= 0;) {
+    char ch = (char)c;
     if (ch == '\r') continue;
     if (ch == '\n') { buf[len] = '\0'; if (hostSeen) lastPing = millis(); handleLine(buf); len = 0; }   // any line from the app proves it is there
     else if (len < sizeof(buf) - 1) buf[len++] = ch;
@@ -1086,6 +1167,11 @@ static void pollSerial() {
 void setup() {
   Serial.setRxBufferSize(32768);   // a whole profile + face chunks arrive in bursts
   Serial.begin(115200);
+  // Sharing the board: the bootloader rolls back to the other firmware unless this one says it
+  // started fine (an app switched to with esp_ota_set_boot_partition is "pending" until then).
+  esp_ota_mark_app_valid_cancel_rollback();
+  rxRing = (uint8_t *)ps_malloc(RX_RING);
+  if (rxRing) xTaskCreatePinnedToCore(rxTask, "usbrx", 4096, nullptr, 5, nullptr, 0);
   loadSettings();
   stage = (uint8_t *)ps_malloc(STAGE_MAX);
   low = (uint8_t *)ps_malloc(LW * LH * 3);
@@ -1105,8 +1191,10 @@ void setup() {
   if (wallMode == WALL_ANIM && low) renderLow(presetById(wallPreset), 0);
   if (ok) {
     splash();
+    present();
     delay(700);
     drawLockFrame(true);             // "open the app" until the app says HELLO
+    present();
   }
   hello();
   if (!ok) Serial.println("ERR display");
@@ -1129,7 +1217,8 @@ void loop() {
   }
   static uint32_t lastAnim = 0, lastWall = 0;
   if (covered() && now - lastAnim >= 33) { lastAnim = now; lockFrame++; drawLockFrame(false); }
-  if (!covered() && wallMode == WALL_ANIM && touched < 0 && now - lastWall >= 66) { lastWall = now; animStep(); }   // ~15 fps
+  // ~15 fps; paused while a face or picture is arriving, so the USB data goes first
+  if (!covered() && wallMode == WALL_ANIM && touched < 0 && !stageHash[0] && !rxPending() && now - lastWall >= 66) { lastWall = now; animStep(); }
   // app connected or not: the keys only show (and work) while the app answers
   // read the clock again: pollSerial() above may have stamped lastPing after `now` was taken
   bool standalone = !hostSeen || (int32_t)(millis() - lastPing) > (int32_t)HOST_TIMEOUT_MS;
@@ -1145,4 +1234,5 @@ void loop() {
       else drawAll();
     }
   }
+  present();
 }

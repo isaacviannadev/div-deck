@@ -2,7 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { api, agentKeyOf, fwOlder, fwUpdate, isScreen, modelName, profileKeyOf, type DeckInfo, type FirmwareProgress, type Profile, type StatusBar } from "./api";
 import { OledPreview } from "./components";
 import { toast } from "./feedback";
-import { Icon, Toggle } from "./ui";
+import { Icon, Toggle, type IconName } from "./ui";
+
+/** Each model has its own glyph: MX keys, Touch small screen, Pro wide screen. */
+export const deckIconName = (m?: string): IconName => (m === "pro43" ? "deckPro" : m === "pro" ? "deckTouch" : "keys");
 
 const DEFAULT_STATUS: StatusBar = { show: true, time: true, date: true, profile: true };
 
@@ -140,7 +143,7 @@ export function DeckCascader({ decks, deck, profiles, onSelect, onChange, onForg
     <div className="cascade" ref={box}>
       <button className={`device cascade-trigger ${deck?.connected ? "ok" : ""} ${open ? "open" : ""}`}
         onClick={() => { setOpen(!open); setLevel(deck ? 2 : 1); }} aria-haspopup="menu" aria-expanded={open}>
-        <span className="device-icon"><Icon name={isScreen(deck?.model) ? "screen" : "keys"} size={15} /></span>
+        <span className={`device-icon m-${deck?.model ?? "mx"}`}><Icon name={deckIconName(deck?.model)} size={15} /></span>
         <span className="device-text">
           <strong>{deck?.name ?? "Escolher deck"}</strong>
           <small>{deck ? deckSub(deck, profiles, fw) : `${decks.length} dispositivos`}</small>
@@ -159,7 +162,7 @@ export function DeckCascader({ decks, deck, profiles, onSelect, onChange, onForg
             {decks.map((d) => (
               <button key={d.id} className={`cascade-row ${d.id === deck?.id ? "on" : ""} ${d.connected ? "ok" : ""}`}
                 onClick={() => { onSelect(d); setLevel(2); }}>
-                <span className="device-icon"><Icon name={isScreen(d.model) ? "screen" : "keys"} size={14} /></span>
+                <span className={`device-icon m-${d.model}`}><Icon name={deckIconName(d.model)} size={14} /></span>
                 <span className="device-text"><strong>{d.name}</strong><small>{deckSub(d, profiles, fw)}</small></span>
                 {fwUpdate(d) && <span className="fw-badge" title={`Firmware ${fwUpdate(d)} disponível`}>↑</span>}
                 <span className="device-dot" />

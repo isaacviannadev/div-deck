@@ -36,6 +36,11 @@ const P: Record<string, ReactNode> = {
   lock: <><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></>,
   screen: <><rect x="3" y="5" width="18" height="12" rx="2.5" /><path d="M9 20h6M12 17v3" /></>,
   keys: <><rect x="3" y="6" width="18" height="12" rx="2.5" /><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10" /></>,
+  // the three decks: MX (keys), Touch (4" wedge, keys on a small screen), Pro (4.3" wide screen, 5 x 3 tiles)
+  deckTouch: <><rect x="5" y="3.5" width="14" height="14" rx="2.5" /><path d="M8 21h8" />
+    <g fill="currentColor" stroke="none"><rect x="8" y="6.5" width="3.3" height="3.3" rx=".8" /><rect x="12.7" y="6.5" width="3.3" height="3.3" rx=".8" /><rect x="8" y="11.2" width="3.3" height="3.3" rx=".8" /><rect x="12.7" y="11.2" width="3.3" height="3.3" rx=".8" /></g></>,
+  deckPro: <><rect x="1.8" y="4" width="20.4" height="13.5" rx="2.6" /><path d="M8.5 21h7M12 17.5V21" />
+    <g fill="currentColor" stroke="none">{[0, 1, 2].map((c) => [0, 1].map((r) => <rect key={`${c}${r}`} x={4.6 + c * 5.1} y={6.9 + r * 4.3} width="4" height="3.3" rx=".8" />))}</g></>,
   steps: <><rect x="4" y="4" width="16" height="4.5" rx="1.5" /><rect x="4" y="10" width="16" height="4.5" rx="1.5" /><path d="M4 18.5h9" /></>,
   clock: <><circle cx="12" cy="12" r="8" /><path d="M12 7.5V12l3 2" /></>,
   up: <path d="M7 14l5-5 5 5" />,
