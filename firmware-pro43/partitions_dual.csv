@@ -1,0 +1,10 @@
+# DIV Deck Pro sharing the board with another firmware (the Casa Giardino panel).
+# Same nvs offset as the panel's default_16MB layout, so its Wi-Fi and settings survive.
+# Each firmware switches to the other with esp_ota_set_boot_partition + restart.
+# Name,   Type, SubType,  Offset,   Size
+nvs,      data, nvs,      0x9000,   0x5000
+otadata,  data, ota,      0xe000,   0x2000
+giardino, app,  ota_0,    0x10000,  0x400000
+divdeck,  app,  ota_1,    0x410000, 0x300000
+spiffs,   data, spiffs,   0x710000, 0x8E0000
+coredump, data, coredump, 0xFF0000, 0x10000

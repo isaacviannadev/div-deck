@@ -25,6 +25,8 @@
 #include <Wire.h>
 #include <LovyanGFX.hpp>
 #include <Preferences.h>
+#include <esp_ota_ops.h>
+#include <esp_partition.h>
 #include <LittleFS.h>
 #include "mbedtls/base64.h"
 #include "esp_lcd_panel_rgb.h"
@@ -36,7 +38,22 @@
 
 static const int SCR_W = 800, SCR_H = 480;
 static const uint8_t KEYS = 15, COLS = 5, ROWS = 3;
-static const uint32_t HOST_TIMEOUT_MS = 15000;   // generous: macOS can delay a background app's PING by seconds
+static const uint32_t HOST_TIMEOUT_MS = 15000;
+// Sharing the board with another firmware (partitions_dual.csv: app "giardino"). With no app
+// connected, the waiting screen offers a button to it, and the deck goes back to it on its own
+// after OTHER_AFTER_MS. The other firmware switches back here when the app says HELLO.
+static const uint32_t OTHER_AFTER_MS = 5UL * 60 * 1000;
+static const esp_partition_t *otherApp() {
+  static const esp_partition_t *p = esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_ANY, "giardino");
+  return p;
+}
+static void bootOther(bool manual) {
+  const esp_partition_t *p = otherApp();
+  if (!p) return;
+  Preferences d; d.begin("dualboot", false); d.putBool("manual", manual); d.end();   // read by the other side
+  if (esp_ota_set_boot_partition(p) == ESP_OK) { Serial.println("SWITCH giardino"); Serial.flush(); delay(50); esp_restart(); }
+}
+static const int OB_W = 300, OB_H = 46, OB_Y = 362;   // the button on the waiting screen   // generous: macOS can delay a background app's PING by seconds
 
 // RGB panel pins, as the panel's bits: B0..B4, G0..G5, R0..R4
 static const int8_t PIN_RGB_BITS[16] = {14, 38, 18, 17, 10, 39, 0, 45, 48, 47, 21, 1, 2, 42, 41, 40};
@@ -797,6 +814,12 @@ static void drawLockFrame(bool full) {
     scr.setTextColor(scr.color565(0x60, 0x60, 0x66));
     scr.setFont(&fonts::FreeSans9pt7b);
     if (waiting && !locked) {
+      if (otherApp()) {
+        int x0 = cx - OB_W / 2;
+        scr.fillRoundRect(x0, OB_Y, OB_W, OB_H, OB_H / 2, scr.color565(0x3e, 0x4d, 0x41));   // Giardino green
+        scr.setTextColor(scr.color565(0xf8, 0xfa, 0xf6));
+        scr.drawString("Painel Casa Giardino", cx, OB_Y + OB_H / 2);
+      }
       scr.setTextColor(scr.color565(0xd8, 0xd8, 0xdc));
       scr.drawString("Abra o app DIV Deck no computador", cx, scr.height() - 38);
       scr.setTextColor(scr.color565(0x60, 0x60, 0x66));
@@ -832,6 +855,11 @@ static void setLocked(bool on) {
   }
 }
 
+static bool inOtherButton(int x, int y) {
+  int x0 = scr.width() / 2 - OB_W / 2;
+  return otherApp() && x >= x0 && x < x0 + OB_W && y >= OB_Y && y < OB_Y + OB_H;
+}
+
 static void pollTouch() {
   static uint8_t hits = 0, misses = 0;
   static int8_t candidate = -1;
@@ -841,7 +869,10 @@ static void pollTouch() {
   bool down = readTouch(tp.x, tp.y);
 
   // gestures
-  if (waiting && !locked) return;           // nothing to press until the app is connected
+  if (waiting && !locked) {                 // nothing to press until the app is connected,
+    if (down && inOtherButton(tp.x, tp.y)) bootOther(true);   // but the other firmware
+    return;
+  }
   if (down && !tracking) { tracking = true; sy = tp.y; edge = !locked && tp.y < 30; }
   if (down && tracking) {
     if (edge && tp.y - sy > 100) { edge = false; setLocked(true); }
@@ -1102,6 +1133,9 @@ void loop() {
   // app connected or not: the keys only show (and work) while the app answers
   // read the clock again: pollSerial() above may have stamped lastPing after `now` was taken
   bool standalone = !hostSeen || (int32_t)(millis() - lastPing) > (int32_t)HOST_TIMEOUT_MS;
+  static uint32_t waitingSince = 0;               // 0 = since boot
+  if (standalone && !wasStandalone) waitingSince = millis();
+  if (standalone && otherApp() && millis() - waitingSince > OTHER_AFTER_MS) bootOther(false);
   if (standalone != wasStandalone) {
     wasStandalone = standalone;
     if (touched >= 0) { Serial.printf("U %d\n", touched); touched = -1; }
