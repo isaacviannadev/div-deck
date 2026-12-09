@@ -63,7 +63,7 @@ static const int8_t PIN_RGB_BITS[16] = {14, 38, 18, 17, 10, 39, 0, 45, 48, 47, 2
 #define PIN_PCLK   7
 #define PIN_SDA    8
 #define PIN_SCL    9
-#define PCLK_HZ   (14 * 1000 * 1000)   // ~34 fps; 16 MHz left too little PSRAM time for drawing (glitch lines)
+#define PCLK_HZ   (16 * 1000 * 1000)   // Waveshare's tested value for this panel
 #define PCLK_ACTIVE_NEG 1   // if the picture shimmers or shows a 1-pixel seam, try 0
 
 // The frame buffer is kept in LovyanGFX's sprite format (RGB565 with its two bytes swapped), so
@@ -130,7 +130,7 @@ static void present() {
   cX0 = SCR_W; cY0 = SCR_H; cX1 = 0; cY1 = 0;
 }
 
-static bool displayInit() {
+static bool displayInitHere() {
   esp_lcd_rgb_panel_config_t c = {};
   c.clk_src = LCD_CLK_SRC_DEFAULT;
   c.timings.pclk_hz = PCLK_HZ;
@@ -139,7 +139,7 @@ static bool displayInit() {
   c.timings.vsync_pulse_width = 4; c.timings.vsync_back_porch = 8; c.timings.vsync_front_porch = 8;
   c.timings.flags.pclk_active_neg = PCLK_ACTIVE_NEG;
   c.data_width = 16; c.bits_per_pixel = 16; c.num_fbs = 2;
-  c.bounce_buffer_size_px = SCR_W * 20;     // internal-RAM buffers the panel reads from: more slack under PSRAM load
+  c.bounce_buffer_size_px = SCR_W * 10;     // Waveshare's value (20 lines made the picture roll)
   c.dma_burst_size = 64;
   c.hsync_gpio_num = PIN_HSYNC; c.vsync_gpio_num = PIN_VSYNC; c.de_gpio_num = PIN_DE;
   c.pclk_gpio_num = PIN_PCLK; c.disp_gpio_num = -1;
@@ -164,6 +164,17 @@ static bool displayInit() {
   if (!tft.createSprite(SCR_W, SCR_H)) return false;
   tileAlpha = (uint8_t *)ps_calloc(SCR_W * SCR_H, 1);
   return tileAlpha != nullptr;
+}
+
+// The panel's interrupt (it refills the bounce buffers from PSRAM ~40 times a frame) runs on the
+// core that created the panel. Drawing a frame keeps core 1 busy for tens of ms, which made the
+// refills late (lines shifted, the whole picture rolling): the panel is created on core 0.
+static volatile int dispOk = -1;
+static void dispTask(void *) { dispOk = displayInitHere() ? 1 : 0; vTaskDelete(nullptr); }
+static bool displayInit() {
+  xTaskCreatePinnedToCore(dispTask, "lcdinit", 6144, nullptr, 10, nullptr, 0);
+  while (dispOk < 0) delay(5);
+  return dispOk == 1;
 }
 
 // GT911 touch controller (address 0x5D or 0x14, decided by the INT pin at its reset)
@@ -292,6 +303,10 @@ static void saveSettings() {
   prefs.putBytes("tiles2", tiles, sizeof tiles);
   prefs.end();
 }
+// Flash writes pause the panel's refill interrupt (a visible glitch); a profile change sets several
+// values at once, so they are written together a moment later.
+static uint32_t saveAt = 0;
+static void saveSoon() { saveAt = millis() | 1; }
 
 // ---------------------------------------------------------------- icons (flash cache by hash)
 // The list of cached faces lives in RAM (built once at boot), so checking or making room for a
@@ -1028,7 +1043,7 @@ static void handleLine(char *line) {
     for (uint8_t k = 0; k < KEYS; k++) { tiles[k].color = col; tileDirty[k] = true; }
     Serial.println("OK");
   } else if (!strcmp(cmd, "K") && parseHex(rest, col)) {   // background colour of the active profile
-    if (col != bgColor) { bgColor = col; saveSettings(); fullRedraw = true; }   // drawn once, on the "R" that ends the profile
+    if (col != bgColor) { bgColor = col; saveSoon(); fullRedraw = true; }   // drawn once, on the "R" that ends the profile
     Serial.println("OK");
   } else if (!strcmp(cmd, "P") && parseHex(rest, col)) {
     pressColor = col; Serial.println("OK");
@@ -1110,13 +1125,13 @@ static void handleLine(char *line) {
     clockBase = atoll(rest); clockAt = millis(); drawHeader(); Serial.println("OK");
   } else if (!strcmp(cmd, "H") && rest) {          // status bar: bit0 on, bit1 time, bit2 date, bit3 profile
     uint8_t m = atoi(rest) & 0x0F;
-    if (m != hdrMask) { hdrMask = m; saveSettings(); drawAll(); }
+    if (m != hdrMask) { hdrMask = m; saveSoon(); drawAll(); }
     Serial.println("OK");
   } else if (!strcmp(cmd, "O") && rest) {
     // "O 1" upright (default), "O 3" turned 180 degrees
     uint8_t r = atoi(rest) == 3 ? 2 : 0;
     if (r != rotation) {
-      rotation = r; flipped = r == 2; scr.setRotation(rotation); saveSettings();   // kept, so boot/waiting screens match
+      rotation = r; flipped = r == 2; scr.setRotation(rotation); saveSoon();   // kept, so boot/waiting screens match
       if (covered()) drawLockFrame(true); else drawAll();
     }
     Serial.println("OK");
@@ -1124,16 +1139,16 @@ static void handleLine(char *line) {
     char m = rest[0];
     const char *arg = strlen(rest) > 2 ? rest + 2 : "";
     if (m == 'c') {
-      if (wallMode != WALL_COLOR) { wallMode = WALL_COLOR; fullRedraw = true; saveSettings(); }
+      if (wallMode != WALL_COLOR) { wallMode = WALL_COLOR; fullRedraw = true; saveSoon(); }
     } else if (m == 'a' && arg[0]) {
       if (wallMode != WALL_ANIM || strcmp(wallPreset, arg)) {
         wallMode = WALL_ANIM; strlcpy(wallPreset, presetById(arg).id, sizeof wallPreset);
         renderLow(presetById(wallPreset), millis() / 1000.0f);
-        fullRedraw = true; saveSettings();
+        fullRedraw = true; saveSoon();
       }
     } else if (m == 'i' && arg[0] && strlen(arg) < sizeof wallHash) {
       if (wallMode != WALL_IMAGE || strcmp(wallHash, arg)) {
-        wallMode = WALL_IMAGE; strlcpy(wallHash, arg, sizeof wallHash); fullRedraw = true; saveSettings();
+        wallMode = WALL_IMAGE; strlcpy(wallHash, arg, sizeof wallHash); fullRedraw = true; saveSoon();
         if (!loadWallPic(wallHash)) { Serial.printf("NEED %s\n", wallHash); return; }
       }
     } else { Serial.println("ERR wall"); return; }
@@ -1142,7 +1157,7 @@ static void handleLine(char *line) {
     if (fullRedraw) { fullRedraw = false; drawAll(); } else drawDirty();
     Serial.println("OK");
   } else if (!strcmp(cmd, "S")) {
-    saveSettings(); Serial.println("OK");
+    saveSoon(); Serial.println("OK");
   } else {
     Serial.println("ERR unknown");
   }
@@ -1240,7 +1255,7 @@ void loop() {
   static uint32_t lastAnim = 0, lastWall = 0;
   if (covered() && now - lastAnim >= 33) { lastAnim = now; lockFrame++; drawLockFrame(false); }
   // ~15 fps; paused while a face or picture is arriving, so the USB data goes first
-  if (!covered() && wallMode == WALL_ANIM && touched < 0 && !stageHash[0] && !rxPending() && now - lastWall >= 66) { lastWall = now; animStep(); }
+  if (!covered() && wallMode == WALL_ANIM && touched < 0 && !stageHash[0] && !rxPending() && now - lastWall >= 100) { lastWall = now; animStep(); }
   // app connected or not: the keys only show (and work) while the app answers
   // read the clock again: pollSerial() above may have stamped lastPing after `now` was taken
   bool standalone = !hostSeen || (int32_t)(millis() - lastPing) > (int32_t)HOST_TIMEOUT_MS;
@@ -1256,5 +1271,6 @@ void loop() {
       else drawAll();
     }
   }
+  if (saveAt && millis() - saveAt > 2000) { saveAt = 0; saveSettings(); }
   present();
 }
