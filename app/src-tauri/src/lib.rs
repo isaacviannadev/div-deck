@@ -950,9 +950,10 @@ fn put_icon(st: tauri::State<AppState>, hash: String, data: String) -> Result<()
         return Err("hash inválido".into());
     }
     let bytes = base64::engine::general_purpose::STANDARD.decode(data).map_err(|e| e.to_string())?;
-    // a Touch face (86 x 90), a Pro face (133 x 140), or a Pro wallpaper picture (JPEG)
+    // a Touch face (86 x 90), a Pro face (140 x 130; 133 x 140 before Pro firmware 0.2), or a Pro
+    // wallpaper picture (JPEG)
     let jpeg = bytes.len() <= 300 * 1024 && bytes.starts_with(&[0xFF, 0xD8]);
-    if bytes.len() != 86 * 90 * 2 && bytes.len() != 133 * 140 * 2 && !jpeg {
+    if ![86 * 90 * 2, 140 * 130 * 2, 133 * 140 * 2].contains(&bytes.len()) && !jpeg {
         return Err("tamanho inválido".into());
     }
     std::fs::create_dir_all(&st.tile_icons).map_err(|e| e.to_string())?;
