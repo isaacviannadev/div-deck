@@ -1062,17 +1062,18 @@ function IconPicker({ value, onChange }: { value: KeyConfig; onChange: (icon: Ke
 
 export const BG_SWATCHES = ["000000", "15161a", "1c1f26", "0b1a3a", "1f1235", "0f2a1d", "3a1414", "2b2118", "d9dbe1", "f5f5f7"];
 
-/** A wallpaper preset drawn live (preview of what the DIV Deck Pro shows). */
-export function WallpaperCanvas({ preset, width, height, animate = true }: { preset: string; width: number; height: number; animate?: boolean }) {
+/** A wallpaper preset, as the DIV Deck Pro shows it: a still picture, 20 s into the preset's motion
+ *  (WALL_T in firmware-pro43; the deck can't redraw 800 x 480 smoothly every frame). */
+export function WallpaperCanvas({ preset, width, height, animate = false }: { preset: string; width: number; height: number; animate?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const c = ref.current; if (!c) return;
     const g = c.getContext("2d")!;
     const p = wallpaperById(preset);
-    const t0 = performance.now() - 20_000;   // start a bit into the loop: more interesting first frame
+    const t0 = performance.now() - 20_000;   // 20 s into the loop: the deck shows this moment
     let raf = 0, last = 0;
     const frame = (now: number) => {
-      if (now - last > 40) { last = now; drawWallpaper(g, c.width, c.height, p, (now - t0) / 1000); }
+      if (now - last > 40) { last = now; drawWallpaper(g, c.width, c.height, p, animate ? (now - t0) / 1000 : 20); }
       if (animate) raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
@@ -1106,7 +1107,7 @@ function DeckWall({ profile }: { profile: Profile }) {
   return null;
 }
 
-/** Background colour of a profile; on a DIV Deck Pro also a picture or an animated wallpaper
+/** Background colour of a profile; on a DIV Deck Pro also a picture or a preset wallpaper
  *  (the Touch shows the colour only, so the wallpaper picker is offered for the Pro alone). */
 export function ProfileBackground({ profile, wallpapers = false, onChange }: { profile: Profile; wallpapers?: boolean; onChange: (p: Profile) => void }) {
   const bg = profileBg(profile);
@@ -1138,7 +1139,7 @@ export function ProfileBackground({ profile, wallpapers = false, onChange }: { p
       </button>}
       {wallpapers && open && (
         <div className="wallpaper-pop">
-          <p className="hint">Imagem ou fundo animado atrás das teclas do DIV Deck Pro. O DIV Deck Touch mostra só a cor.</p>
+          <p className="hint">Imagem ou fundo pronto atrás das teclas do DIV Deck Pro. O DIV Deck Touch mostra só a cor.</p>
           <div className="wp-grid">
             <button className={`wp ${wp.kind === "color" ? "on" : ""}`} onClick={() => pick({ kind: "color" })}>
               <span className="wp-swatch" style={{ background: `#${bg}` }} /><span>Só a cor</span>

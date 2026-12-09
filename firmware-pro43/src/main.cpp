@@ -514,6 +514,7 @@ static const WallPreset &presetById(const char *id) {
   return PRESETS[0];
 }
 static const int LW = 160, LH = 96;
+static const float WALL_T = 20.0f;   // the moment of the preset's motion shown (same as the app's preview)
 static uint8_t *low = nullptr;   // LW x LH x RGB
 static inline float ch(uint32_t c, int s) { return ((c >> s) & 0xFF) / 255.0f; }
 
@@ -820,7 +821,7 @@ static void drawDirty() {
 // One wallpaper animation step: only the background between and around the tiles is redrawn.
 static void animStep() {
   if (wallMode != WALL_ANIM || covered() || !low) return;
-  renderLow(presetById(wallPreset), millis() / 1000.0f);
+  renderLow(presetById(wallPreset), WALL_T);
   int top = max(0, gridTop() - 2);
   animFrame = true;
   composeRect(0, top, SCR_W, SCR_H - top, true);
@@ -1143,7 +1144,7 @@ static void handleLine(char *line) {
     } else if (m == 'a' && arg[0]) {
       if (wallMode != WALL_ANIM || strcmp(wallPreset, arg)) {
         wallMode = WALL_ANIM; strlcpy(wallPreset, presetById(arg).id, sizeof wallPreset);
-        renderLow(presetById(wallPreset), millis() / 1000.0f);
+        renderLow(presetById(wallPreset), WALL_T);
         fullRedraw = true; saveSoon();
       }
     } else if (m == 'i' && arg[0] && strlen(arg) < sizeof wallHash) {
@@ -1225,7 +1226,7 @@ void setup() {
   strlcpy(wallPreset, presetById(wallPresetSaved).id, sizeof wallPreset);
   strlcpy(wallHash, wallHashSaved, sizeof wallHash);
   if (wallMode == WALL_IMAGE && !loadWallPic(wallHash)) wallMode = WALL_COLOR;
-  if (wallMode == WALL_ANIM && low) renderLow(presetById(wallPreset), 0);
+  if (wallMode == WALL_ANIM && low) renderLow(presetById(wallPreset), WALL_T);
   if (ok) {
     splash();
     present();
@@ -1254,8 +1255,9 @@ void loop() {
   }
   static uint32_t lastAnim = 0, lastWall = 0;
   if (covered() && now - lastAnim >= 33) { lastAnim = now; lockFrame++; drawLockFrame(false); }
-  // ~15 fps; paused while a face or picture is arriving, so the USB data goes first
-  if (!covered() && wallMode == WALL_ANIM && touched < 0 && !stageHash[0] && !rxPending() && now - lastWall >= 100) { lastWall = now; animStep(); }
+  // The preset wallpapers are still pictures (WALL_T): redrawing the whole 800 x 480 screen every
+  // frame only reached ~10 fps and took the PSRAM time the panel needs (glitch lines).
+  (void)lastWall;
   // app connected or not: the keys only show (and work) while the app answers
   // read the clock again: pollSerial() above may have stamped lastPing after `now` was taken
   bool standalone = !hostSeen || (int32_t)(millis() - lastPing) > (int32_t)HOST_TIMEOUT_MS;
