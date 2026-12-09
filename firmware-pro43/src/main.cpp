@@ -63,7 +63,7 @@ static const int8_t PIN_RGB_BITS[16] = {14, 38, 18, 17, 10, 39, 0, 45, 48, 47, 2
 #define PIN_PCLK   7
 #define PIN_SDA    8
 #define PIN_SCL    9
-#define PCLK_HZ   (16 * 1000 * 1000)
+#define PCLK_HZ   (14 * 1000 * 1000)   // ~34 fps; 16 MHz left too little PSRAM time for drawing (glitch lines)
 #define PCLK_ACTIVE_NEG 1   // if the picture shimmers or shows a 1-pixel seam, try 0
 
 // The frame buffer is kept in LovyanGFX's sprite format (RGB565 with its two bytes swapped), so
@@ -78,9 +78,21 @@ static int frontIx = 0;
 static uint16_t *fb = nullptr;              // the back buffer (PSRAM)
 static SemaphoreHandle_t vsyncSem = nullptr;
 static int dX0 = SCR_W, dY0 = SCR_H, dX1 = 0, dY1 = 0;   // what changed in fb since the last present (fb coords)
+// Changes that only the moving wallpaper made: redrawn every frame anyway, so they are not copied
+// to the other buffer (that copy was ~1.5 MB of PSRAM traffic per frame and caused glitch lines).
+static int cX0 = SCR_W, cY0 = SCR_H, cX1 = 0, cY1 = 0;  // changes that must be copied
+static bool animFrame = false;   // set while animStep draws
+static bool backStale = false;   // the back buffer is a wallpaper frame behind the screen
+static bool hadAnim = false;     // this frame had a wallpaper step
 static bool flippedFb();
 static inline void markFb(int x0, int y0, int x1, int y1) {
   dX0 = min(dX0, max(0, x0)); dY0 = min(dY0, max(0, y0)); dX1 = max(dX1, min(SCR_W, x1)); dY1 = max(dY1, min(SCR_H, y1));
+  if (animFrame) { hadAnim = true; return; }
+  if (backStale) {                 // about to draw something else: catch up with the screen first
+    memcpy(fb, fbs[frontIx], SCR_W * SCR_H * 2);
+    backStale = false;
+  }
+  cX0 = min(cX0, max(0, x0)); cY0 = min(cY0, max(0, y0)); cX1 = max(cX1, min(SCR_W, x1)); cY1 = max(cY1, min(SCR_H, y1));
 }
 static void markScreen(int x, int y, int w, int h) {   // screen coordinates (rotation applied)
   if (flippedFb()) markFb(SCR_W - x - w, SCR_H - y - h, SCR_W - x, SCR_H - y);
@@ -104,10 +116,18 @@ static void present() {
   xSemaphoreTake(vsyncSem, pdMS_TO_TICKS(80));
   frontIx ^= 1;
   fb = fbs[frontIx ^ 1];
-  size_t n = (dX1 - dX0) * 2;
-  for (int y = dY0; y < dY1; y++) memcpy(fb + y * SCR_W + dX0, done + y * SCR_W + dX0, n);
+  // bring the new back buffer up to date: everything (it missed wallpaper frames and this frame
+  // wasn't one), or only what was drawn besides the wallpaper
+  // the next wallpaper step redraws its part of the back buffer anyway; anything else is copied
+  backStale = hadAnim;
+  hadAnim = false;
+  if (cX1 > cX0 && cY1 > cY0) {
+    size_t n = (cX1 - cX0) * 2;
+    for (int y = cY0; y < cY1; y++) memcpy(fb + y * SCR_W + cX0, done + y * SCR_W + cX0, n);
+  }
   scr.setBuffer(fb, SCR_W, SCR_H, 16);
   dX0 = SCR_W; dY0 = SCR_H; dX1 = 0; dY1 = 0;
+  cX0 = SCR_W; cY0 = SCR_H; cX1 = 0; cY1 = 0;
 }
 
 static bool displayInit() {
@@ -119,7 +139,7 @@ static bool displayInit() {
   c.timings.vsync_pulse_width = 4; c.timings.vsync_back_porch = 8; c.timings.vsync_front_porch = 8;
   c.timings.flags.pclk_active_neg = PCLK_ACTIVE_NEG;
   c.data_width = 16; c.bits_per_pixel = 16; c.num_fbs = 2;
-  c.bounce_buffer_size_px = SCR_W * 10;     // Waveshare's fix for the picture drifting under PSRAM load
+  c.bounce_buffer_size_px = SCR_W * 20;     // internal-RAM buffers the panel reads from: more slack under PSRAM load
   c.dma_burst_size = 64;
   c.hsync_gpio_num = PIN_HSYNC; c.vsync_gpio_num = PIN_VSYNC; c.de_gpio_num = PIN_DE;
   c.pclk_gpio_num = PIN_PCLK; c.disp_gpio_num = -1;
@@ -763,8 +783,8 @@ static void drawHeader() {
     }
     if (ok) lastMinute = t.tm_min;
   }
-  for (int y = 0; y < bh; y++) for (int x = 0; x < SCR_W; x++) fbPut(x, y, bb[y * SCR_W + x]);
   markScreen(0, 0, SCR_W, bh);
+  for (int y = 0; y < bh; y++) for (int x = 0; x < SCR_W; x++) fbPut(x, y, bb[y * SCR_W + x]);
 }
 
 static void drawAll() {
@@ -787,8 +807,10 @@ static void animStep() {
   if (wallMode != WALL_ANIM || covered() || !low) return;
   renderLow(presetById(wallPreset), millis() / 1000.0f);
   int top = max(0, gridTop() - 2);
+  animFrame = true;
   composeRect(0, top, SCR_W, SCR_H - top, true);
   drawHeader();
+  animFrame = false;
 }
 
 // The picture wallpaper: decoded once into PSRAM.
