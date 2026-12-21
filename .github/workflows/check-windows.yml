@@ -23,7 +23,8 @@ jobs:
           $j = powershell -NoProfile -ExecutionPolicy Bypass -File .github/store-apps.ps1
           $l = $j | ConvertFrom-Json
           "apps: $($l.Count)"
-          $l | Select-Object -First 25 | Format-Table -AutoSize
+          "with logo: $(@($l | Where-Object { $_.logo }).Count)"
+          $l | Select-Object -First 12 | ForEach-Object { "$($_.n) | $($_.exe) | $($_.logo)" }
       - name: App icon extraction (the app's own script)
         shell: powershell
         run: |
