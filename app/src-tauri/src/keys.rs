@@ -216,3 +216,50 @@ pub fn live_hold(source: &str, profile: &str, key: u8) {
         timer_reset(profile, key);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::{Action, KeyConfig};
+
+    #[test]
+    fn new_key_options_round_trip() {
+        let json = r#"{"label":"Mudo","color":"30d158","action":{"type":"media","key":"mute"},
+            "hold":{"type":"system","id":"lock"},
+            "toggle":{"action":{"type":"webhook","url":"http://ha.local:8123/api/services/light/toggle","method":"POST","body":"{\"entity_id\":\"light.sala\"}","token":"x"},"label":"Com som","color":"ff453a"}}"#;
+        let k: KeyConfig = serde_json::from_str(json).unwrap();
+        assert!(matches!(k.hold, Some(Action::System { .. })));
+        let back: KeyConfig = serde_json::from_str(&serde_json::to_string(&k).unwrap()).unwrap();
+        assert_eq!(k, back);
+        let s: Action = serde_json::from_str(r#"{"type":"shortcut","mods":["cmd","shift"],"key":"4","win":{"mods":["win","shift"],"key":"s"}}"#).unwrap();
+        assert!(matches!(s, Action::Shortcut { win: Some(_), mac: None, .. }));
+        // old configs (no new fields) still load
+        let old: Action = serde_json::from_str(r#"{"type":"shell","command":"ls"}"#).unwrap();
+        assert_eq!(old, Action::Shell { command: "ls".into(), powershell: false });
+        let w: Action = serde_json::from_str(r#"{"type":"webhook","url":"https://x"}"#).unwrap();
+        assert!(matches!(w, Action::Webhook { ref method, .. } if method == "POST"));
+    }
+
+    #[test]
+    fn timers_and_toggles() {
+        assert!(!is_on("p", 3));
+        assert!(flip("p", 3));
+        assert!(is_on("p", 3));
+        assert!(!flip("p", 3));
+        assert_eq!(live_text("timer", "p", 1).0, "00:00");
+        assert_eq!(live_text("pomodoro", "p", 2).0, "25:00");
+        timer_tap("p", 1);
+        std::thread::sleep(Duration::from_millis(1100));
+        assert_eq!(live_text("timer", "p", 1).0, "00:01");
+        assert_eq!(live_text("timer", "p", 1).1, "30d158");
+        timer_reset("p", 1);
+        assert_eq!(live_text("timer", "p", 1).0, "00:00");
+        // tap vs hold
+        let at = press("d", 0);
+        assert!(release("d", 0));
+        let at2 = press("d", 0);
+        assert!(at2 >= at);
+        assert!(held("d", 0, at2));
+        assert!(!release("d", 0));
+    }
+}
