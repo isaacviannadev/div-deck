@@ -24,3 +24,9 @@ jobs:
           $l = $j | ConvertFrom-Json
           "apps: $($l.Count)"
           $l | Select-Object -First 25 | Format-Table -AutoSize
+      - name: App icon extraction (the app's own script)
+        shell: powershell
+        run: |
+          & .github/icon.ps1 "$env:WINDIR\notepad.exe" "$env:RUNNER_TEMP\np.png"
+          & .github/icon.ps1 "$env:WINDIR\explorer.exe" "$env:RUNNER_TEMP\ex.png"
+          Get-Item "$env:RUNNER_TEMP\np.png", "$env:RUNNER_TEMP\ex.png" | Format-Table Name, Length
