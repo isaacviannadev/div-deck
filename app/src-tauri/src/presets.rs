@@ -6,7 +6,7 @@ use crate::config::{Action, KeyConfig, MediaKey, Profile};
 pub const PRESETS_VERSION: u32 = 2;
 
 fn k(label: &str, color: &str, action: Action) -> KeyConfig {
-    KeyConfig { label: label.into(), color: color.into(), action, icon: None, bg_image: None, show_label: None }
+    KeyConfig { label: label.into(), color: color.into(), action, icon: None, bg_image: None, show_label: None, hold: None, toggle: None }
 }
 /// Key with an emoji picture.
 fn e(label: &str, color: &str, emoji: &str, action: Action) -> KeyConfig {
@@ -17,7 +17,7 @@ fn b(label: &str, color: &str, slug: &str, title: &str, hex: &str, action: Actio
     KeyConfig { icon: Some(serde_json::json!({ "kind": "brand", "slug": slug, "title": title, "hex": hex })), ..k(label, color, action) }
 }
 fn sc(mods: &[&str], key: &str) -> Action {
-    Action::Shortcut { mods: mods.iter().map(|s| s.to_string()).collect(), key: key.into() }
+    Action::Shortcut { mods: mods.iter().map(|s| s.to_string()).collect(), key: key.into(), win: None, mac: None }
 }
 fn app(name: &str) -> Action {
     #[cfg(windows)]
@@ -36,7 +36,7 @@ fn media(m: MediaKey) -> Action {
     Action::Media { key: m }
 }
 fn profile(id: &str, name: &str, apps: &[&str], keys: Vec<KeyConfig>) -> Profile {
-    Profile { id: id.into(), name: name.into(), apps: apps.iter().map(|s| s.to_string()).collect(), keys, background: None, wallpaper: None }
+    Profile { id: id.into(), name: name.into(), apps: apps.iter().map(|s| s.to_string()).collect(), keys, background: None, wallpaper: None, parent: None }
 }
 
 /// The 5 media keys used as the bottom row of a few profiles.

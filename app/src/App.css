@@ -568,3 +568,10 @@ button.device:hover { background: var(--fill); }
 .agent-info { align-items: stretch; }
 .agent-info > .key.big { align-self: center; }
 .agent-info > h3 { align-self: center; }
+
+/* folders: under the profile they belong to */
+.profile.sub { padding-left: 26px; }
+.profile-glyph.folder { background: color-mix(in srgb, var(--text, #fff) 14%, transparent); color: inherit; }
+/* a second action (hold / toggle) in the key editor */
+.subaction { display: grid; gap: 8px; padding: 10px; margin: 4px 0 8px; border-radius: 10px; background: color-mix(in srgb, var(--text, #fff) 5%, transparent); }
+.types.media .type small { display: block; font-size: 11px; opacity: .65; margin-top: 2px; }

@@ -33,7 +33,7 @@ pub fn picker(app: &AppHandle, deck: &str) -> Vec<(u8, String)> {
     let st = app.state::<AppState>();
     let cfg = st.config.lock().unwrap();
     let Some(pk) = cfg.deck(deck).and_then(|d| d.profile_key()) else { return vec![] };
-    (0..15u8).filter(|&k| k != pk).zip(cfg.profiles.iter()).map(|(k, p)| (k, p.id.clone())).collect()
+    (0..15u8).filter(|&k| k != pk).zip(cfg.profiles.iter().filter(|p| p.parent.is_none())).map(|(k, p)| (k, p.id.clone())).collect()
 }
 
 /// Returns true when the key event was used here (the normal key action must not run).
@@ -116,8 +116,11 @@ fn next_profile(app: &AppHandle, deck: &str) {
         let st = app.state::<AppState>();
         let cfg = st.config.lock().unwrap();
         let cur = st.active.lock().unwrap().get(deck).cloned().unwrap_or_default();
-        let i = cfg.profiles.iter().position(|p| p.id == cur).map(|i| i + 1).unwrap_or(0);
-        cfg.profiles.get(i % cfg.profiles.len().max(1)).map(|p| p.id.clone())
+        // folders aren't in the cycle (from inside one, the next is after its parent)
+        let top: Vec<&crate::config::Profile> = cfg.profiles.iter().filter(|p| p.parent.is_none()).collect();
+        let cur = cfg.profile(&cur).and_then(|p| p.parent.clone()).unwrap_or(cur);
+        let i = top.iter().position(|p| p.id == cur).map(|i| i + 1).unwrap_or(0);
+        top.get(i % top.len().max(1)).map(|p| p.id.clone())
     };
     if let Some(id) = next {
         crate::set_active(app, deck, &id, true); // set_active shows the heads-up (MX)

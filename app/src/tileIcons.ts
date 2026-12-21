@@ -5,7 +5,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { api, appIconUrl, type AppInfo, type Config, type KeyConfig, type KeyIcon, type Profile } from "./api";
-import { Icon, MEDIA, actionIcon, actionSummary, formatShortcut, type IconName } from "./ui";
+import { Icon, MEDIA, actionIcon, actionSummary, formatShortcut, ownShortcut, type IconName } from "./ui";
 
 export const ICON_PX = 56;
 
@@ -226,8 +226,8 @@ export async function drawFace(g: CanvasRenderingContext2D, k: KeyConfig, profil
     g.shadowColor = "rgba(0,0,0,.35)"; g.shadowBlur = 6 * z; g.shadowOffsetY = 2 * z;
     g.drawImage(c, (W - PIC) / 2, cy - PIC / 2, PIC, PIC);
     g.restore();
-  } else if (a.type === "shortcut" && a.key) {
-    const t = formatShortcut(a.mods, a.key);
+  } else if (a.type === "shortcut" && ownShortcut(a).key) {
+    const o = ownShortcut(a), t = formatShortcut(o.mods, o.key);
     g.fillStyle = fg; g.textAlign = "center"; g.textBaseline = "middle";
     const txt = fitText(g, t, W - 14 * z, [24, 21, 18, 15, 13].map((v) => v * z), 700, SANS_D);
     g.fillText(txt, W / 2, cy + z);
@@ -299,21 +299,31 @@ export async function syncTileIcons(config: Config, apps: AppInfo[], proConnecte
   const map: Record<string, (string | null)[]> = {};
   const todo = new Map<string, () => Promise<string | null>>();
   const hasPro = proConnected || (config.decks ?? []).some((d) => d.model === "pro43");
+  // the face of a toggle key while it is "on": its second name, colour, icon and action
+  const onLook = (k: KeyConfig): KeyConfig | null => k.toggle
+    ? { ...k, label: k.toggle.label || k.label, color: k.toggle.color || k.color, icon: k.toggle.icon ?? k.icon, action: k.toggle.action, toggle: undefined, hold: undefined }
+    : null;
+  // live keys have no face: the deck draws their value
+  const faceless = (k: KeyConfig) => isEmptyKey(k) || k.action.type === "live";
   for (const p of config.profiles) {
     const bg = profileBg(p);
-    map[p.id] = p.keys.map((k) => {
-      if (isEmptyKey(k)) return null;
+    const small = (k: KeyConfig | null) => {
+      if (!k || faceless(k)) return null;
       const h = hash(faceKey(k, config.profiles, bg));
       todo.set(h, () => renderFace(k, config.profiles, apps, bg));
       return h;
-    });
-    if (!hasPro) continue;
-    map[`${p.id}#L`] = p.keys.map((k) => {
-      if (isEmptyKey(k)) return null;
-      const h = hash(JSON.stringify(["L2", faceKey(k, config.profiles, "000000")]));   // L2: 140 x 130 (firmware 0.2+)   // corners are cut on the deck: no background in it
+    };
+    const large = (k: KeyConfig | null) => {
+      if (!k || faceless(k)) return null;
+      const h = hash(JSON.stringify(["L2", faceKey(k, config.profiles, "000000")]));   // L2: 140 x 130 (firmware 0.2+); corners are cut on the deck: no background in it
       todo.set(h, () => renderFace(k, config.profiles, apps, bg, true));
       return h;
-    });
+    };
+    map[p.id] = p.keys.map(small);
+    if (p.keys.some((k) => k.toggle)) map[`${p.id}#on`] = p.keys.map((k) => small(onLook(k)));
+    if (!hasPro) continue;
+    map[`${p.id}#L`] = p.keys.map(large);
+    if (p.keys.some((k) => k.toggle)) map[`${p.id}#Lon`] = p.keys.map((k) => large(onLook(k)));
     const wp = p.wallpaper;
     if (wp?.kind === "image" && wp.image.startsWith("data:image/jpeg;base64,")) {
       const h = hash(JSON.stringify(["W", wp.image]));

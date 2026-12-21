@@ -32,6 +32,8 @@ tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-single-instance = "2"
+ureq = "2"            # webhooks / Home Assistant
+sysinfo = { version = "0.33", default-features = false, features = ["system"] }   # live keys: CPU, memory
 hidapi = { version = "2.6", features = ["macos-shared-device"] }
 espflash = { version = "4.7", default-features = false, features = ["serialport"] }
 
@@ -53,4 +55,4 @@ core-foundation = "0.10"
 
 [target."cfg(windows)".dependencies]
 lnk = "0.6.4"
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_SystemInformation", "Win32_System_LibraryLoader"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_SystemInformation", "Win32_System_LibraryLoader", "Win32_System_Shutdown"] }

@@ -9,10 +9,19 @@ export type Action =
   | { type: "none" }
   | { type: "openApp"; path: string; name: string }
   | { type: "openUrl"; url: string }
-  | { type: "shortcut"; mods: string[]; key: string }
+  /** win / mac: this shortcut's own version on that system (⌘⇧4 on a Mac, Win+Shift+S on Windows). */
+  | { type: "shortcut"; mods: string[]; key: string; win?: ShortcutKeys; mac?: ShortcutKeys }
   | { type: "typeText"; text: string; submit?: boolean }
   | { type: "media"; key: MediaKey }
-  | { type: "shell"; command: string }
+  | { type: "shell"; command: string; powershell?: boolean }
+  /** Done the right way on each system. */
+  | { type: "system"; id: SystemId }
+  /** Shows something live on the deck (clock, timers, CPU…). */
+  | { type: "live"; source: LiveSource }
+  /** A page of 15 more keys (a profile whose parent is the one with this key). */
+  | { type: "folder"; profile: string }
+  /** HTTP request: webhook or Home Assistant (token = its long-lived access token). */
+  | { type: "webhook"; url: string; method: "GET" | "POST"; body?: string; token?: string }
   | { type: "switchProfile"; profile: string }
   | { type: "sequence"; steps: Action[]; exact?: boolean }
   | { type: "wait"; ms: number }
@@ -22,6 +31,10 @@ export type Action =
   | { type: "changeHost"; targets: HostTarget[]; host?: number; devices?: string[] }
   /** A Claude Code session on the key: 0 = whoever needs you, 1.. = by start order. */
   | { type: "agent"; slot: number };
+
+export interface ShortcutKeys { mods: string[]; key: string }
+export type SystemId = "screenshot" | "lock" | "desktop" | "clipboard" | "emoji" | "desktopNext" | "desktopPrev" | "overview";
+export type LiveSource = "clock" | "date" | "timer" | "pomodoro" | "cpu" | "ram" | "volume";
 
 export type AgentState = "idle" | "working" | "waiting" | "done" | "error";
 export interface AgentSession { id: string; name: string; cwd: string; state: AgentState; seconds: number; asking: string | null }
@@ -52,6 +65,10 @@ export interface KeyConfig {
   bgImage?: string;
   /** Touch / Pro: show the name over the picture (default true). */
   showLabel?: boolean;
+  /** What the key does when held (~0.45 s); with one, the tap runs on release. */
+  hold?: Action;
+  /** Second state: each tap alternates action / toggle.action; the deck shows the "on" look. */
+  toggle?: { action: Action; label: string; color: string; icon?: KeyIcon };
 }
 
 /** DIV Deck Pro (4.3"): what sits behind the tiles. */
@@ -69,6 +86,8 @@ export interface Profile {
   background?: string;
   /** DIV Deck Pro: wallpaper (image or animated). The colour above is used while it loads / as fallback. */
   wallpaper?: Wallpaper;
+  /** A folder's page: the profile it belongs to (its first key goes back). */
+  parent?: string;
 }
 
 export interface Config {

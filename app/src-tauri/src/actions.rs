@@ -77,10 +77,12 @@ const STEP_GAP: Duration = Duration::from_millis(60);
 
 fn run_at(action: &Action, depth: u8) -> Result<(), String> {
     match action {
-        Action::None | Action::SwitchProfile { .. } | Action::Agent { .. } => Ok(()), // handled by the caller
+        Action::None | Action::SwitchProfile { .. } | Action::Agent { .. } | Action::Live { .. } | Action::Folder { .. } => Ok(()), // handled by the caller
         Action::OpenApp { path, name } => open_app(path, name),
         Action::OpenUrl { url } => open_url(url),
-        Action::Shell { command } => shell(command),
+        Action::Shell { command, powershell } => shell(command, *powershell),
+        Action::System { id } => system(id),
+        Action::Webhook { url, method, body, token } => webhook(url, method, body, token),
         Action::Wait { ms } => {
             thread::sleep(Duration::from_millis((*ms).min(10_000) as u64));
             Ok(())
@@ -157,21 +159,32 @@ fn run_at(action: &Action, depth: u8) -> Result<(), String> {
             };
             kb(move |e| e.key(k, Direction::Click).map_err(|e| e.to_string()))
         }
-        Action::Shortcut { mods, key } => {
-            let main = parse_key(key).ok_or_else(|| format!("unknown key '{key}'"))?;
-            let mods: Vec<Key> = mods.iter().filter_map(|m| parse_mod(m)).collect();
-            kb(move |e| {
-                for m in &mods {
-                    e.key(*m, Direction::Press).map_err(|e| e.to_string())?;
-                }
-                let res = e.key(main, Direction::Click).map_err(|e| e.to_string());
-                for m in mods.iter().rev() {
-                    let _ = e.key(*m, Direction::Release);
-                }
-                res
-            })
+        Action::Shortcut { mods, key, win, mac } => {
+            // this system's own version of the shortcut, if the key has one
+            let own = if cfg!(windows) { win.as_ref() } else { mac.as_ref() };
+            let (mods, key) = match own.filter(|k| !k.key.is_empty()) {
+                Some(k) => (&k.mods, &k.key),
+                None => (mods, key),
+            };
+            chord(mods, key)
         }
     }
+}
+
+/// A key with modifiers held (in order, released in reverse).
+fn chord(mods: &[String], key: &str) -> Result<(), String> {
+    let main = parse_key(key).ok_or_else(|| format!("unknown key '{key}'"))?;
+    let mods: Vec<Key> = mods.iter().filter_map(|m| parse_mod(m)).collect();
+    kb(move |e| {
+        for m in &mods {
+            e.key(*m, Direction::Press).map_err(|e| e.to_string())?;
+        }
+        let res = e.key(main, Direction::Click).map_err(|e| e.to_string());
+        for m in mods.iter().rev() {
+            let _ = e.key(*m, Direction::Release);
+        }
+        res
+    })
 }
 
 /// macOS sends play/pause/next to the last "Now Playing" app and, with none, opens Music. When
@@ -231,7 +244,7 @@ fn open_url(url: &str) -> Result<(), String> {
     spawn("open", &[url])
 }
 #[cfg(not(windows))]
-fn shell(command: &str) -> Result<(), String> {
+fn shell(command: &str, _powershell: bool) -> Result<(), String> {
     spawn("/bin/zsh", &["-lc", command])
 }
 
@@ -257,8 +270,70 @@ fn open_url(url: &str) -> Result<(), String> {
     spawn("rundll32.exe", &["url.dll,FileProtocolHandler", url])
 }
 #[cfg(windows)]
-fn shell(command: &str) -> Result<(), String> {
+fn shell(command: &str, powershell: bool) -> Result<(), String> {
+    if powershell {
+        return spawn("powershell.exe", &["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command]);
+    }
     spawn("cmd.exe", &["/C", command])
+}
+
+/// The system actions, each the way its OS does it.
+fn system(id: &str) -> Result<(), String> {
+    let s = |v: &[&str]| v.iter().map(|m| m.to_string()).collect::<Vec<_>>();
+    #[cfg(windows)]
+    {
+        match id {
+            "screenshot" => chord(&s(&["win", "shift"]), "s"),
+            "lock" => {
+                // Win+L can't be sent as keys: Windows only locks for the real keyboard
+                use windows_sys::Win32::System::Shutdown::LockWorkStation;
+                if unsafe { LockWorkStation() } != 0 { Ok(()) } else { Err("lock failed".into()) }
+            }
+            "desktop" => chord(&s(&["win"]), "d"),
+            "clipboard" => chord(&s(&["win"]), "v"),
+            "emoji" => chord(&s(&["win"]), "."),
+            "desktopNext" => chord(&s(&["win", "ctrl"]), "Right"),
+            "desktopPrev" => chord(&s(&["win", "ctrl"]), "Left"),
+            "overview" => chord(&s(&["win"]), "Tab"),
+            _ => Err(format!("unknown system action '{id}'")),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        match id {
+            "screenshot" => chord(&s(&["cmd", "shift"]), "5"),
+            "lock" => chord(&s(&["ctrl", "cmd"]), "q"),
+            "desktop" => chord(&[], "F11"),
+            "clipboard" => Err("o macOS não tem histórico da área de transferência".into()),
+            "emoji" => chord(&s(&["ctrl", "cmd"]), "Space"),
+            "desktopNext" => chord(&s(&["ctrl"]), "Right"),
+            "desktopPrev" => chord(&s(&["ctrl"]), "Left"),
+            "overview" => chord(&s(&["ctrl"]), "Up"),
+            _ => Err(format!("unknown system action '{id}'")),
+        }
+    }
+}
+
+/// A webhook / Home Assistant call. Runs on the actions thread, so a slow server only delays the
+/// next action of this deck; 8 s at most.
+fn webhook(url: &str, method: &str, body: &str, token: &str) -> Result<(), String> {
+    let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(8)).build();
+    let mut req = if method.eq_ignore_ascii_case("GET") { agent.get(url) } else { agent.post(url) };
+    if !token.is_empty() {
+        req = req.set("Authorization", &format!("Bearer {token}"));
+    }
+    let res = if method.eq_ignore_ascii_case("GET") {
+        req.call()
+    } else {
+        let t = body.trim_start();
+        let ct = if t.starts_with('{') || t.starts_with('[') { "application/json" } else { "text/plain" };
+        req.set("Content-Type", ct).send_string(body)
+    };
+    match res {
+        Ok(_) => Ok(()),
+        Err(ureq::Error::Status(code, _)) => Err(format!("webhook: HTTP {code}")),
+        Err(e) => Err(format!("webhook: {e}")),
+    }
 }
 
 fn parse_mod(m: &str) -> Option<Key> {

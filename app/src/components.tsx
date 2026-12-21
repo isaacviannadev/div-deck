@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { COLS, api, isScreen, isWindows, type Action, type AgentState, type AgentsStatus, type AppInfo, type DeckModel, type KeyConfig, type KeyIcon, type LogiDevice, type MacroState, type Profile } from "./api";
+import { COLS, api, isScreen, isWindows, type Action, type ActionType, type AgentState, type AgentsStatus, type AppInfo, type DeckModel, type KeyConfig, type KeyIcon, type LogiDevice, type MacroState, type Profile } from "./api";
 import { EMOJI, FACE_H, FACE_W, brands, drawFace, drawKeyIcon, imageFileToIcon, imageFileToTileBg, imageFileToWallpaper, isEmptyKey, profileBg } from "./tileIcons";
 import { WALLPAPERS, drawWallpaper, wallpaperById } from "./wallpapers";
 import { confirmDialog, toast } from "./feedback";
 import {
-  ACTION_TYPES, AppIcon, Icon, MEDIA, MODS, STEP_TYPES, actionIcon, actionSummary, defaultAction, formatShortcut, hostTargets, keyFromEvent, keyLabel, shortDevice, useApps, Toggle,
+  ACTION_TYPES, AppIcon, Icon, LIVE_SOURCES, MEDIA, STEP_TYPES, SYSTEM_ACTIONS, actionIcon, actionSummary, defaultAction, formatShortcut, hostTargets, keyFromEvent, keyLabel, modsFor, ownShortcut, shortDevice, useApps, Toggle,
 } from "./ui";
 
 // ------------------------------------------------------------------ app picker
@@ -48,14 +48,19 @@ export function AppPicker({ onPick, onClose, exclude = [] }: { onPick: (a: AppIn
 
 // ------------------------------------------------------------------ shortcut field
 
-function ShortcutField({ mods, keyName, onChange, compact = false }: { mods: string[]; keyName: string; onChange: (mods: string[], key: string) => void; compact?: boolean }) {
+function ShortcutField({ mods, keyName, onChange, compact = false, win = isWindows }: {
+  mods: string[]; keyName: string; onChange: (mods: string[], key: string) => void; compact?: boolean;
+  /** which system this shortcut is for (the other one's version is built with the buttons) */
+  win?: boolean;
+}) {
   const [rec, setRec] = useState(false);
   useEffect(() => {
     if (!rec) return;
     // Windows: the system keeps Win+… (Win+Shift+S, Win+V…) from the window, so the app reads the
     // keyboard itself; the window still swallows keys meanwhile
     let live = true;
-    if (isWindows) {
+    const native = isWindows && win;
+    if (native) {
       api.captureChord()
         .then((c) => { if (live) onChange(c.mods, c.key); })
         .catch(() => {})
@@ -64,25 +69,25 @@ function ShortcutField({ mods, keyName, onChange, compact = false }: { mods: str
     const h = (e: KeyboardEvent) => {
       e.preventDefault();
       e.stopPropagation();
-      if (isWindows) return;
+      if (native) return;
       if (e.key === "Escape" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && keyName) { setRec(false); return; }
       const k = keyFromEvent(e);
       if (!k) return; // only a modifier so far
-      const m = [e.ctrlKey && "ctrl", e.altKey && "alt", e.shiftKey && "shift", e.metaKey && "cmd"].filter(Boolean) as string[];
+      const m = [e.metaKey && win && "win", e.ctrlKey && "ctrl", e.altKey && "alt", e.shiftKey && "shift", e.metaKey && !win && "cmd"].filter(Boolean) as string[];
       onChange(m, k);
       setRec(false);
     };
     window.addEventListener("keydown", h, true);
     return () => { live = false; window.removeEventListener("keydown", h, true); };
-  }, [rec, keyName, onChange]);
+  }, [rec, keyName, onChange, win]);
 
   return (
     <div className="shortcut">
       <button className={`shortcut-display ${rec ? "rec" : ""}`} onClick={() => setRec(!rec)}>
-        {rec ? <><Icon name="record" size={12} /> Pressione o atalho…</> : keyName ? formatShortcut(mods, keyName) : "Clique para gravar"}
+        {rec ? <><Icon name="record" size={12} /> Pressione o atalho…</> : keyName ? formatShortcut(mods, keyName, win) : "Clique para gravar"}
       </button>
       <div className="shortcut-row">
-        {MODS.map((m) => (
+        {modsFor(win).map((m) => (
           <button key={m.id} className={`chip ${mods.includes(m.id) ? "on" : ""}`}
             onClick={() => onChange(mods.includes(m.id) ? mods.filter((x) => x !== m.id) : [...mods, m.id], keyName)}>
             {m.glyph}
@@ -169,8 +174,8 @@ export function KeyGlyph({ k, size }: { k: KeyConfig; size: number }) {
   const a = k.action;
   if (k.icon && (k.icon.kind === "brand" || k.icon.kind === "emoji" || k.icon.kind === "image")) return <CustomIcon k={k} size={size} />;
   if (a.type === "openApp" && a.path && k.icon?.kind !== "none") return <AppIcon path={a.path} size={size} />;
-  if (a.type === "shortcut" && a.key) {
-    const t = formatShortcut(a.mods, a.key);
+  if (a.type === "shortcut" && ownShortcut(a).key) {
+    const o = ownShortcut(a), t = formatShortcut(o.mods, o.key);
     return <span className="kbd" style={{ fontSize: t.length > 4 ? 13 : 17 }}>{t}</span>;
   }
   return <Icon name={actionIcon(a)} size={Math.round(size * 0.72)} />;
@@ -294,7 +299,9 @@ function actionReady(a: Action): boolean {
     case "media": case "switchProfile": case "wait": case "mouse": return true;
     case "key": case "keyEvent": return !!a.key;
     case "changeHost": return hostTargets(a).length > 0;
-    case "agent": return true;
+    case "agent": case "system": case "live": return true;
+    case "folder": return !!a.profile;
+    case "webhook": return /^https?:\/\/./.test(a.url.trim());
     case "sequence": return a.steps.length > 0 && a.steps.every(actionReady);
   }
 }
@@ -309,9 +316,9 @@ const STEPS: { id: StepId; title: string; optional?: boolean }[] = [
 
 /** Key inspector as a short wizard: Ação → Configurar → Aparência → Resumo. A key that is already
  * set up opens on the summary; every step can be revisited from there or from the step bar. */
-export function KeyEditor({ model = "mx", index, value, profiles, pressColor, bg = "000000", onChange, onPreviewColor, onTest }: {
+export function KeyEditor({ model = "mx", index, value, profiles, pressColor, bg = "000000", onChange, onPreviewColor, onTest, folders }: {
   model?: DeckModel; index: number; value: KeyConfig; profiles: Profile[]; pressColor: string; bg?: string;
-  onChange: (k: KeyConfig) => void; onPreviewColor: (c: string) => void; onTest: () => void;
+  onChange: (k: KeyConfig) => void; onPreviewColor: (c: string) => void; onTest: () => void; folders?: FolderOps;
 }) {
   const a = value.action;
   const setAction = (action: Action, label?: string) => onChange({ ...value, action, label: label ?? value.label });
@@ -387,9 +394,43 @@ export function KeyEditor({ model = "mx", index, value, profiles, pressColor, bg
           <>
             <p className="step-lead">{typeLabel}{a.type === "sequence" ? ": os passos correm por ordem" : ""}</p>
             <div className="fields">
-              <ActionFields a={a} profiles={profiles} autoLabel={autoLabel} onChange={setAction} />
+              <ActionFields a={a} profiles={profiles} autoLabel={autoLabel} onChange={setAction} folders={folders} />
             </div>
             {!ready && <p className="hint warn">Falta preencher {a.type === "sequence" ? "pelo menos um passo completo" : "este passo"} para a tecla funcionar.</p>}
+            {!["agent", "live", "folder"].includes(a.type) && (
+              <>
+                <div className="group-title">Mais <small>· opcional</small></div>
+                <div className="group pad">
+                  <Toggle label="Segurar faz outra coisa" checked={!!value.hold}
+                    onChange={(v) => { if (v) onChange({ ...value, hold: defaultAction("shortcut", profiles) }); else { const { hold: _h, ...r } = value; onChange(r); } }} />
+                  {value.hold && (
+                    <>
+                      <SubAction value={value.hold} profiles={profiles} onChange={(h) => onChange({ ...value, hold: h })} />
+                      <p className="hint">Toque rápido: a ação de cima (ao soltar). Segurar meio segundo: esta.</p>
+                    </>
+                  )}
+                  <Toggle label="Alternar entre dois estados" checked={!!value.toggle}
+                    onChange={(v) => { if (v) onChange({ ...value, toggle: { action: structuredClone(value.action), label: "", color: "ff453a" } }); else { const { toggle: _t, ...r } = value; onChange(r); } }} />
+                  {value.toggle && (
+                    <>
+                      <p className="hint">1º toque: a ação de cima, e a tecla fica <b>ligada</b> com o nome e a cor abaixo. 2º toque: esta ação, e volta ao normal. Ex.: mudo / com som.</p>
+                      <SubAction value={value.toggle.action} profiles={profiles} onChange={(t) => onChange({ ...value, toggle: { ...value.toggle!, action: t } })} />
+                      <label className="row">
+                        <span>Nome ligada</span>
+                        <input className="row-input" value={value.toggle.label} placeholder={value.label || "Igual"} maxLength={14}
+                          onChange={(e) => onChange({ ...value, toggle: { ...value.toggle!, label: e.target.value } })} />
+                      </label>
+                      <div className="swatches">
+                        {SWATCHES.map((c) => (
+                          <button key={c} className={`swatch ${value.toggle!.color === c ? "on" : ""}`} style={{ background: `#${c}` }}
+                            onClick={() => onChange({ ...value, toggle: { ...value.toggle!, color: c } })} aria-label={`#${c}`} />
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
+              </>
+            )}
           </>
         )}
 
@@ -460,6 +501,16 @@ export function KeyEditor({ model = "mx", index, value, profiles, pressColor, bg
                   <span>Faz</span><span className={`row-value ${ready ? "" : "warn"}`}>{actionSummary(a, profiles)}</span><span className="chev">›</span>
                 </button>
               )}
+              {value.hold && (
+                <button className="row link" onClick={() => setStep("details")}>
+                  <span>Ao segurar</span><span className="row-value">{actionSummary(value.hold, profiles)}</span><span className="chev">›</span>
+                </button>
+              )}
+              {value.toggle && (
+                <button className="row link" onClick={() => setStep("details")}>
+                  <span>Alterna com</span><span className="row-value">{actionSummary(value.toggle.action, profiles)}</span><span className="chev">›</span>
+                </button>
+              )}
               <button className="row link" onClick={() => setStep("look")}>
                 <span>Nome</span><span className="row-value">{value.label || "—"}</span><span className="chev">›</span>
               </button>
@@ -500,8 +551,11 @@ export function KeyEditor({ model = "mx", index, value, profiles, pressColor, bg
 
 // ------------------------------------------------------------------ action fields (key editor + sequence steps)
 
-function ActionFields({ a, profiles, onChange, autoLabel, inStep = false }: {
-  a: Action; profiles: Profile[]; onChange: (a: Action, label?: string) => void; autoLabel?: (old: Action) => boolean; inStep?: boolean;
+/** What a "Pasta" key needs from the app: create a folder page of this profile, open one to edit. */
+export interface FolderOps { parent: string; create: (name: string) => string; open: (id: string) => void }
+
+function ActionFields({ a, profiles, onChange, autoLabel, inStep = false, folders }: {
+  a: Action; profiles: Profile[]; onChange: (a: Action, label?: string) => void; autoLabel?: (old: Action) => boolean; inStep?: boolean; folders?: FolderOps;
 }) {
   const [picking, setPicking] = useState(false);
   const auto = (old: Action) => (autoLabel ? autoLabel(old) : false);
@@ -519,9 +573,7 @@ function ActionFields({ a, profiles, onChange, autoLabel, inStep = false }: {
           )}
         </div>
       )}
-      {a.type === "shortcut" && (
-        <ShortcutField compact={inStep} mods={a.mods} keyName={a.key} onChange={(mods, key) => onChange({ type: "shortcut", mods, key })} />
-      )}
+      {a.type === "shortcut" && <ShortcutFields a={a} inStep={inStep} onChange={onChange} />}
       {a.type === "media" && (
         <div className="types media">
           {MEDIA.map((m) => (
@@ -550,11 +602,43 @@ function ActionFields({ a, profiles, onChange, autoLabel, inStep = false }: {
       )}
       {a.type === "shell" && (
         <>
-          <textarea className="input code" rows={inStep ? 2 : 4} value={a.command} placeholder="open -a 'Visual Studio Code' ~/dev/projeto" spellCheck={false}
-            onChange={(e) => onChange({ type: "shell", command: e.target.value })} />
-          {!inStep && <p className="hint">Roda em segundo plano com <code>{isWindows ? "cmd /C" : "zsh -lc"}</code>{isWindows ? "." : ", com o seu PATH."}</p>}
+          <textarea className="input code" rows={inStep ? 2 : 4} value={a.command} spellCheck={false}
+            placeholder={isWindows ? (a.powershell ? "Start-Process code C:\\dev\\projeto" : "start \"\" \"C:\\dev\\projeto\"") : "open -a 'Visual Studio Code' ~/dev/projeto"}
+            onChange={(e) => onChange({ ...a, command: e.target.value })} />
+          {isWindows && (
+            <div className="seg small">
+              <button className={!a.powershell ? "on" : ""} onClick={() => onChange({ ...a, powershell: false })}>Prompt (cmd)</button>
+              <button className={a.powershell ? "on" : ""} onClick={() => onChange({ ...a, powershell: true })}>PowerShell</button>
+            </div>
+          )}
+          {!inStep && <p className="hint">Roda em segundo plano com <code>{isWindows ? (a.powershell ? "powershell -Command" : "cmd /C") : "zsh -lc"}</code>{isWindows ? "." : ", com o seu PATH."}</p>}
         </>
       )}
+      {a.type === "system" && (
+        <div className="types media">
+          {SYSTEM_ACTIONS.filter((x) => isWindows || x.mac !== false).map((x) => (
+            <button key={x.id} className={`type ${a.id === x.id ? "on" : ""}`} title={x.hint}
+              onClick={() => onChange({ type: "system", id: x.id }, auto(a) ? x.label : undefined)}>
+              <span>{x.label}</span><small className="muted">{x.hint}</small>
+            </button>
+          ))}
+        </div>
+      )}
+      {a.type === "live" && (
+        <>
+          <div className="types media">
+            {LIVE_SOURCES.filter((x) => !isWindows || x.win !== false).map((x) => (
+              <button key={x.id} className={`type ${a.source === x.id ? "on" : ""}`}
+                onClick={() => onChange({ type: "live", source: x.id }, auto(a) ? "" : undefined)}>
+                <span>{x.label}</span>
+              </button>
+            ))}
+          </div>
+          <p className="hint">{LIVE_SOURCES.find((x) => x.id === a.source)?.hint} Nas telas (Touch e Pro) o valor aparece na tecla e atualiza sozinho; no MX, a luz muda de cor enquanto um cronômetro corre.</p>
+        </>
+      )}
+      {a.type === "folder" && <FolderFields a={a} profiles={profiles} folders={folders} onChange={onChange} />}
+      {a.type === "webhook" && <WebhookFields a={a} inStep={inStep} onChange={onChange} />}
       {a.type === "switchProfile" && (
         <select className="input" value={a.profile} onChange={(e) => onChange({ type: "switchProfile", profile: e.target.value })}>
           {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -609,6 +693,113 @@ function ActionFields({ a, profiles, onChange, autoLabel, inStep = false }: {
       {a.type === "agent" && <AgentFields a={a} onChange={onChange} />}
       {a.type === "sequence" && <SequenceEditor seq={a} profiles={profiles} onChange={(seq) => onChange(seq)} />}
     </>
+  );
+}
+
+/** A shortcut, plus (optionally) its own version on the other system. */
+function ShortcutFields({ a, inStep, onChange }: { a: Extract<Action, { type: "shortcut" }>; inStep: boolean; onChange: (a: Action) => void }) {
+  // this computer: its own version if the key has one, else the shared one
+  const hereKey = isWindows ? "win" : "mac", thereKey = isWindows ? "mac" : "win";
+  const here = a[hereKey]?.key ? a[hereKey]! : { mods: a.mods, key: a.key };
+  const there = a[thereKey];
+  const setHere = (mods: string[], key: string) => onChange(a[hereKey]?.key ? { ...a, [hereKey]: { mods, key } } : { ...a, mods, key });
+  return (
+    <>
+      <ShortcutField compact={inStep} mods={here.mods} keyName={here.key} onChange={setHere} />
+      {!inStep && (
+        <>
+          <Toggle label={`Atalho diferente no ${isWindows ? "Mac" : "Windows"}`} checked={!!there}
+            onChange={(v) => { const { [thereKey]: _drop, ...rest } = a; onChange(v ? { ...a, [thereKey]: { mods: [], key: "" } } : rest as Action); }} />
+          {there && (
+            <>
+              <ShortcutField compact mods={there.mods} keyName={there.key} win={!isWindows}
+                onChange={(mods, key) => onChange({ ...a, [thereKey]: { mods, key } })} />
+              <p className="hint">Monte com os botões e a tecla ({isWindows ? "⌘ é a tecla Command" : "Win é a tecla do Windows"}). Ex.: {isWindows ? "⌘⇧4 para recortar a tela no Mac" : "Win+Shift+S para recortar a tela no Windows"}.</p>
+            </>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+/** "Pasta": a page of 15 more keys; its first key goes back. */
+function FolderFields({ a, profiles, folders, onChange }: { a: Extract<Action, { type: "folder" }>; profiles: Profile[]; folders?: FolderOps; onChange: (a: Action, label?: string) => void }) {
+  const [name, setName] = useState("");
+  const mine = profiles.filter((p) => folders && p.parent === folders.parent);
+  const cur = profiles.find((p) => p.id === a.profile);
+  if (!folders) return <p className="hint">Pastas só numa tecla (não dentro de uma sequência).</p>;
+  return (
+    <>
+      {mine.length > 0 && (
+        <select className="input" value={a.profile} onChange={(e) => onChange({ type: "folder", profile: e.target.value })}>
+          <option value="">Escolha a pasta…</option>
+          {mine.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+      )}
+      <div className="row-btns">
+        <input className="input" value={name} placeholder="Nome da pasta nova" maxLength={24} onChange={(e) => setName(e.target.value)} />
+        <button className="btn" onClick={() => { const n = name.trim() || "Pasta"; const id = folders.create(n); onChange({ type: "folder", profile: id }, n); setName(""); }}>Criar pasta</button>
+      </div>
+      {cur && <button className="btn plain" onClick={() => folders.open(cur.id)}>Editar as teclas de “{cur.name}” ›</button>}
+      <p className="hint">Ao tocar, o deck mostra as 15 teclas da pasta. A primeira tecla da pasta volta para este perfil.</p>
+    </>
+  );
+}
+
+/** "Webhook": any URL, or a Home Assistant service. */
+function WebhookFields({ a, inStep, onChange }: { a: Extract<Action, { type: "webhook" }>; inStep: boolean; onChange: (a: Action) => void }) {
+  const [ha, setHa] = useState(() => /\/api\/services\//.test(a.url));
+  const m = a.url.match(/^(https?:\/\/[^/]+)\/api\/services\/([^/]+)\/([^/?#]+)/);
+  const haServer = m?.[1] ?? "", haService = m ? `${m[2]}.${m[3]}` : "";
+  const haEntity = (() => { try { return JSON.parse(a.body || "{}").entity_id ?? ""; } catch { return ""; } })();
+  const setHa2 = (server: string, service: string, entity: string) => {
+    const [dom, svc] = service.split(".");
+    onChange({ ...a, method: "POST", url: `${server.replace(/\/+$/, "")}/api/services/${dom ?? ""}/${svc ?? ""}`, body: JSON.stringify({ entity_id: entity }) });
+  };
+  return (
+    <>
+      {!inStep && (
+        <div className="seg small">
+          <button className={!ha ? "on" : ""} onClick={() => setHa(false)}>Webhook</button>
+          <button className={ha ? "on" : ""} onClick={() => { setHa(true); if (!m) setHa2("http://homeassistant.local:8123", "light.toggle", ""); }}>Home Assistant</button>
+        </div>
+      )}
+      {ha && !inStep ? (
+        <>
+          <input className="input" value={haServer} placeholder="http://homeassistant.local:8123" onChange={(e) => setHa2(e.target.value, haService, haEntity)} />
+          <input className="input" value={haService} placeholder="serviço: light.toggle, switch.turn_on, script.turn_on…" onChange={(e) => setHa2(haServer, e.target.value, haEntity)} />
+          <input className="input" value={haEntity} placeholder="entidade: light.sala" onChange={(e) => setHa2(haServer, haService, e.target.value)} />
+          <input className="input" type="password" value={a.token ?? ""} placeholder="Token de acesso de longa duração" onChange={(e) => onChange({ ...a, token: e.target.value })} />
+          <p className="hint">O token sai do seu perfil no Home Assistant (Segurança › Tokens de acesso de longa duração). Fica guardado só neste computador.</p>
+        </>
+      ) : (
+        <>
+          <div className="row-btns">
+            <select className="input" value={a.method} onChange={(e) => onChange({ ...a, method: e.target.value as "GET" })} style={{ maxWidth: 90 }}>
+              <option value="POST">POST</option>
+              <option value="GET">GET</option>
+            </select>
+            <input className="input" value={a.url} placeholder="https://…" onChange={(e) => onChange({ ...a, url: e.target.value })} />
+          </div>
+          {a.method === "POST" && <textarea className="input code" rows={inStep ? 2 : 3} value={a.body ?? ""} placeholder='{"evento": "deck"}' spellCheck={false} onChange={(e) => onChange({ ...a, body: e.target.value })} />}
+          {!inStep && <input className="input" type="password" value={a.token ?? ""} placeholder="Token (opcional, vai como Bearer)" onChange={(e) => onChange({ ...a, token: e.target.value })} />}
+        </>
+      )}
+    </>
+  );
+}
+
+/** A second action (hold, or a toggle's "off"): a type and its fields, in a compact box. */
+function SubAction({ value, profiles, onChange }: { value: Action; profiles: Profile[]; onChange: (a: Action) => void }) {
+  const types = ACTION_TYPES.filter((t) => !["none", "agent", "live", "folder", "sequence"].includes(t.type));
+  return (
+    <div className="subaction">
+      <select className="input" value={value.type} onChange={(e) => onChange(defaultAction(e.target.value as ActionType, profiles))}>
+        {types.map((t) => <option key={t.type} value={t.type}>{t.label}</option>)}
+      </select>
+      <ActionFields a={value} profiles={profiles} inStep onChange={(x) => onChange(x)} />
+    </div>
   );
 }
 

@@ -26,9 +26,17 @@ pub enum Action {
     OpenApp { path: String, name: String },
     /// Open a URL in the default handler (browser, Slack deep link, etc.).
     OpenUrl { url: String },
-    /// Keyboard shortcut. `mods` from: cmd, ctrl, alt, shift. `key` is a single
+    /// Keyboard shortcut. `mods` from: cmd, ctrl, alt, shift (win: the Windows key). `key` is a single
     /// character ("c", "4", "/") or a named key ("F5", "Left", "Return", "Space"...).
-    Shortcut { mods: Vec<String>, key: String },
+    /// `win` / `mac`: a different shortcut on that system (⌘⇧4 on a Mac, Win+Shift+S on Windows).
+    Shortcut {
+        mods: Vec<String>,
+        key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        win: Option<Keys>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mac: Option<Keys>,
+    },
     /// Type a piece of text; `submit` presses Return afterwards (send a chat message, run a command).
     TypeText {
         text: String,
@@ -36,8 +44,33 @@ pub enum Action {
         submit: bool,
     },
     Media { key: MediaKey },
-    /// Run a shell command with /bin/zsh -lc (non-blocking).
-    Shell { command: String },
+    /// Run a shell command with /bin/zsh -lc, or cmd.exe /C on Windows (non-blocking);
+    /// `powershell`: with PowerShell on Windows.
+    Shell {
+        command: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        powershell: bool,
+    },
+    /// Something the system does, done the right way on each OS: "screenshot", "lock", "desktop",
+    /// "clipboard" (Windows), "emoji", "desktopNext", "desktopPrev", "overview".
+    System { id: String },
+    /// A key that shows something live and updates on the deck: "clock", "date", "timer",
+    /// "pomodoro", "cpu", "ram", "volume" (macOS). Tap: start/pause (timers), mute (volume);
+    /// hold: reset (timers).
+    Live { source: String },
+    /// A page of 15 more keys: shows another profile, whose first key goes back.
+    Folder { profile: String },
+    /// An HTTP request: a webhook, or a Home Assistant service (`token` = its long-lived token,
+    /// sent as "Authorization: Bearer"). `method`: GET or POST (default), `body`: JSON or text.
+    Webhook {
+        url: String,
+        #[serde(default = "post")]
+        method: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        body: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        token: String,
+    },
     /// Switch the deck to another profile.
     SwitchProfile { profile: String },
     /// Several actions one after the other (a macro): e.g. open Slack, wait, ⌘K, type a name,
@@ -89,6 +122,15 @@ pub enum Action {
     },
 }
 
+/// A shortcut's keys (the per-system variant of Action::Shortcut).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Keys {
+    pub mods: Vec<String>,
+    pub key: String,
+}
+
+fn post() -> String { "POST".into() }
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct HostTarget {
@@ -132,11 +174,31 @@ pub struct KeyConfig {
     /// Touch / Pro: show the name over the picture (default true).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show_label: Option<bool>,
+    /// What the key does when held (~0.45 s) instead of tapped. With one, the tap runs on release.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hold: Option<Action>,
+    /// A second state: each tap alternates between `action` and `toggle.action`, and the deck shows
+    /// the "on" look (name, colour, icon) while it is on. Ex.: mute / unmute.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub toggle: Option<Toggle>,
+}
+
+/// The "on" state of a toggle key.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Toggle {
+    pub action: Action,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub color: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<serde_json::Value>,
 }
 
 impl Default for KeyConfig {
     fn default() -> Self {
-        Self { label: String::new(), color: "1c1f26".into(), action: Action::None, icon: None, bg_image: None, show_label: None }
+        Self { label: String::new(), color: "1c1f26".into(), action: Action::None, icon: None, bg_image: None, show_label: None, hold: None, toggle: None }
     }
 }
 
@@ -156,6 +218,10 @@ pub struct Profile {
     /// Only the UI reads it for now; kept as-is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wallpaper: Option<serde_json::Value>,
+    /// A folder's page: the profile it belongs to (its first key goes back there). Folders don't
+    /// follow apps and aren't in the profile cycle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
 }
 
 /// A deck the app has seen at least once. Several can be connected at the same time.

@@ -320,6 +320,15 @@ function Main({ initial }: { initial: AppStateDto }) {
     edit((ps) => [...ps, p]);
     selectProfile(p.id);
   };
+  /** A folder page of the profile being edited: 15 keys, the first goes back. */
+  const createFolder = (name: string) => {
+    const parent = profile;
+    const keys: KeyConfig[] = Array.from({ length: 15 }, () => ({ label: "", color: "1c1f26", action: { type: "none" } }));
+    keys[0] = { label: "Voltar", color: "8e8e93", action: { type: "switchProfile", profile: parent.id }, icon: { kind: "emoji", char: "⬅️" } };
+    const p: Profile = { id: uid(), name, apps: [], keys, parent: parent.id, background: parent.background, wallpaper: parent.wallpaper };
+    edit((ps) => [...ps, p]);
+    return p.id;
+  };
   const duplicateProfile = () => {
     const p: Profile = { ...structuredClone(profile), id: uid(), name: `${profile.name} (cópia)`, apps: [] };
     edit((ps) => [...ps, p]);
@@ -383,9 +392,14 @@ function Main({ initial }: { initial: AppStateDto }) {
           <button className="side-add" onClick={addProfile} title="Novo perfil"><Icon name="plus" size={14} /></button>
         </div>
         <nav className="profiles">
-          {config.profiles.map((p) => (
-            <button key={p.id} className={`profile ${p.id === profile.id ? "on" : ""}`} onClick={() => selectProfile(p.id)}>
-              {profileApp(p)
+          {/* folders right under the profile they belong to */}
+          {[...config.profiles.filter((p) => !p.parent || !config.profiles.some((q) => q.id === p.parent))]
+            .flatMap((p) => [p, ...config.profiles.filter((q) => q.parent === p.id)])
+            .map((p) => (
+            <button key={p.id} className={`profile ${p.id === profile.id ? "on" : ""} ${p.parent ? "sub" : ""}`} onClick={() => selectProfile(p.id)}>
+              {p.parent
+                ? <span className="profile-glyph folder"><Icon name="folder" size={11} /></span>
+                : profileApp(p)
                 ? <AppIcon bundleId={profileApp(p)!} size={18} />
                 : <span className="profile-glyph" style={{ background: profileColor(p) }}><Icon name="app" size={11} /></span>}
               <span className="profile-name">{p.name}</span>
@@ -515,7 +529,8 @@ function Main({ initial }: { initial: AppStateDto }) {
           pressColor={config.pressColor} bg={profileBg(profile)}
           onChange={updateKey}
           onPreviewColor={(c) => deck && api.previewLed(deck.id, selected, c)}
-          onTest={() => api.testAction(profile.keys[selected].action)} />}
+          onTest={() => api.testAction(profile.keys[selected].action)}
+          folders={{ parent: profile.id, create: createFolder, open: selectProfile }} />}
       </aside>
     </div>
   );

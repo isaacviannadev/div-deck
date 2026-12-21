@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import type { Action, ActionType, AppInfo, MediaKey, Profile } from "./api";
+import type { Action, ActionType, AppInfo, LiveSource, MediaKey, Profile, SystemId } from "./api";
 import { appIconUrl, installedApps, isWindows } from "./api";
 
 // ------------------------------------------------------------------ icons (24px, stroke)
@@ -42,6 +42,10 @@ const P: Record<string, ReactNode> = {
   deckPro: <><rect x="1.8" y="4" width="20.4" height="13.5" rx="2.6" /><path d="M8.5 21h7M12 17.5V21" />
     <g fill="currentColor" stroke="none">{[0, 1, 2].map((c) => [0, 1].map((r) => <rect key={`${c}${r}`} x={4.6 + c * 5.1} y={6.9 + r * 4.3} width="4" height="3.3" rx=".8" />))}</g></>,
   steps: <><rect x="4" y="4" width="16" height="4.5" rx="1.5" /><rect x="4" y="10" width="16" height="4.5" rx="1.5" /><path d="M4 18.5h9" /></>,
+  folder: <path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.5h7.5A2.5 2.5 0 0 1 21 10v6.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 16.5z" />,
+  pulse: <path d="M3 12h4l2.5-6 4 12 2.5-6H21" />,
+  globe: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z" /></>,
+  gear: <><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></>,
   clock: <><circle cx="12" cy="12" r="8" /><path d="M12 7.5V12l3 2" /></>,
   up: <path d="M7 14l5-5 5 5" />,
   down: <path d="M7 10l5 5 5-5" />,
@@ -71,11 +75,40 @@ export const ACTION_TYPES: { type: ActionType; label: string; icon: IconName }[]
   { type: "openUrl", label: "Link", icon: "link" },
   { type: "typeText", label: "Texto", icon: "type" },
   { type: "shell", label: "Comando", icon: "terminal" },
+  { type: "system", label: "Sistema", icon: "gear" },
+  { type: "webhook", label: "Webhook", icon: "globe" },
   { type: "switchProfile", label: "Perfil", icon: "layers" },
   { type: "sequence", label: "Sequência", icon: "steps" },
+  { type: "system", label: "Sistema", icon: "gear" },
+  { type: "live", label: "Ao vivo", icon: "pulse" },
+  { type: "folder", label: "Pasta", icon: "folder" },
+  { type: "webhook", label: "Webhook", icon: "globe" },
   { type: "changeHost", label: "Trocar PC", icon: "swap" },
   { type: "agent", label: "Agente IA", icon: "bot" },
   { type: "none", label: "Nenhuma", icon: "dot" },
+];
+
+/** System actions (each done the right way on its OS); `mac: false` = Windows only. */
+export const SYSTEM_ACTIONS: { id: SystemId; label: string; hint: string; mac?: boolean }[] = [
+  { id: "screenshot", label: "Recortar tela", hint: isWindows ? "Win+Shift+S" : "⌘⇧5" },
+  { id: "lock", label: "Bloquear o computador", hint: isWindows ? "Win+L" : "⌃⌘Q" },
+  { id: "desktop", label: "Mostrar a área de trabalho", hint: isWindows ? "Win+D" : "F11" },
+  { id: "clipboard", label: "Histórico da área de transferência", hint: "Win+V", mac: false },
+  { id: "emoji", label: "Emojis", hint: isWindows ? "Win+." : "⌃⌘Espaço" },
+  { id: "overview", label: isWindows ? "Visão de tarefas" : "Mission Control", hint: isWindows ? "Win+Tab" : "⌃↑" },
+  { id: "desktopNext", label: "Área de trabalho seguinte", hint: isWindows ? "Win+Ctrl+→" : "⌃→" },
+  { id: "desktopPrev", label: "Área de trabalho anterior", hint: isWindows ? "Win+Ctrl+←" : "⌃←" },
+];
+
+/** Live keys: what they show, and what a tap / hold does. */
+export const LIVE_SOURCES: { id: LiveSource; label: string; hint: string; win?: boolean }[] = [
+  { id: "clock", label: "Hora", hint: "Mostra a hora." },
+  { id: "date", label: "Data", hint: "Mostra o dia e o mês." },
+  { id: "timer", label: "Cronômetro", hint: "Toque: começa / pausa. Segure: zera." },
+  { id: "pomodoro", label: "Pomodoro (25 min)", hint: "Toque: começa / pausa. Segure: zera. Fica laranja no fim." },
+  { id: "cpu", label: "Uso do processador", hint: "Porcentagem de CPU em uso." },
+  { id: "ram", label: "Uso da memória", hint: "Porcentagem de memória em uso." },
+  { id: "volume", label: "Volume", hint: "Mostra o volume. Toque: mudo.", win: false },
 ];
 
 /** What a step inside a sequence can be (no nested sequences). */
@@ -120,6 +153,10 @@ export function defaultAction(type: ActionType, profiles: Profile[]): Action {
     case "mouse": return { type, button: "left" };
     case "changeHost": return { type, targets: [] };
     case "agent": return { type, slot: 0 };
+    case "system": return { type, id: "screenshot" };
+    case "live": return { type, source: "clock" };
+    case "folder": return { type, profile: "" };
+    case "webhook": return { type, url: "", method: "POST", body: "" };
   }
 }
 
@@ -160,8 +197,14 @@ const KEY_GLYPH: Record<string, string> = {
 const WIN_MOD: Record<string, string> = { win: "Win", ctrl: "Ctrl", alt: "Alt", shift: "Shift", cmd: "Ctrl" };
 export const MODS = (isWindows ? ["win", "ctrl", "alt", "shift"] : ["ctrl", "alt", "shift", "cmd"]).map((m) => ({ id: m, glyph: isWindows ? WIN_MOD[m] : MOD_GLYPH[m] }));
 
-export function formatShortcut(mods: string[], key: string) {
-  if (isWindows) {
+/** The keys a shortcut presses on this system (its own version for this OS, if it has one). */
+export function ownShortcut(a: { mods: string[]; key: string; win?: { mods: string[]; key: string }; mac?: { mods: string[]; key: string } }) {
+  const own = isWindows ? a.win : a.mac;
+  return own?.key ? own : { mods: a.mods, key: a.key };
+}
+
+export function formatShortcut(mods: string[], key: string, win = isWindows) {
+  if (win) {
     const m = [...new Set(MOD_ORDER.filter((x) => mods.includes(x)).map((x) => WIN_MOD[x]))];
     const k = key.length === 1 ? key.toUpperCase() : key === "Space" ? "Espaço" : key;
     return [...m, k].join("+");
@@ -170,6 +213,9 @@ export function formatShortcut(mods: string[], key: string) {
   const k = KEY_GLYPH[key] ?? (key.length === 1 ? key.toUpperCase() : key);
   return m + k;
 }
+
+/** The modifier buttons for a system (the other one's, for a shortcut's per-system version). */
+export const modsFor = (win: boolean) => (win ? ["win", "ctrl", "alt", "shift"] : ["ctrl", "alt", "shift", "cmd"]).map((m) => ({ id: m, glyph: win ? WIN_MOD[m] : MOD_GLYPH[m] }));
 
 /** KeyboardEvent → the key name the Rust side understands. */
 export function keyFromEvent(e: KeyboardEvent): string | null {
@@ -198,7 +244,10 @@ export function actionSummary(a: Action, profiles: Profile[]): string {
     case "none": return "Sem ação";
     case "openApp": return a.name ? `Abre ${a.name}` : "Escolha um app";
     case "openUrl": return a.url.replace(/^https?:\/\//, "");
-    case "shortcut": return a.key ? formatShortcut(a.mods, a.key) : "Grave um atalho";
+    case "shortcut": {
+      const k = ownShortcut(a);
+      return k.key ? formatShortcut(k.mods, k.key) : "Grave um atalho";
+    }
     case "typeText": return (a.text ? `“${a.text.slice(0, 24)}${a.text.length > 24 ? "…" : ""}”` : a.submit ? "Enter" : "Texto vazio") + (a.submit && a.text ? " ↩" : "");
     case "media": return MEDIA.find((m) => m.key === a.key)?.label ?? "";
     case "shell": return a.command || "Comando vazio";
@@ -213,6 +262,10 @@ export function actionSummary(a: Action, profiles: Profile[]): string {
       return t.map((x) => `${x.device ? shortDevice(x.device) : "Todos"} → ${x.host}`).join(", ");
     }
     case "agent": return a.slot ? `Sessão ${a.slot} do Claude Code` : "Quem precisa de você";
+    case "system": return SYSTEM_ACTIONS.find((x) => x.id === a.id)?.label ?? "";
+    case "live": return LIVE_SOURCES.find((x) => x.id === a.source)?.label ?? "";
+    case "folder": { const f = profiles.find((p) => p.id === a.profile); return f ? `Pasta ${f.name}` : "Crie a pasta"; }
+    case "webhook": return a.url ? `${a.method} ${a.url.replace(/^https?:\/\//, "")}` : "Endereço vazio";
     case "sequence": return a.steps.length ? `${a.steps.length} passo${a.steps.length > 1 ? "s" : ""}: ${a.steps.filter((x) => x.type !== "wait").map((x) => actionSummary(x, profiles)).slice(0, 2).join(", ")}` : "Sequência vazia";
   }
 }

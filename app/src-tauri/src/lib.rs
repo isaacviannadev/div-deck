@@ -8,13 +8,14 @@ mod peek;
 mod profilekey;
 mod rest;
 mod chord;
+mod keys;
 mod recorder;
 mod presets;
 mod presets_v1;
 mod serial;
 mod usbdriver;
 
-use config::{Action, Config, DeckConfig, MediaKey};
+use config::{Action, Config, DeckConfig, KeyConfig, MediaKey};
 use serde::Serialize;
 use serial::{Decks, LinkInfo};
 use std::{
@@ -260,19 +261,78 @@ pub(crate) fn on_key(app: &AppHandle, deck: &str, key: u8, down: bool) {
             }
         }
     }
-    if !down {
-        return;
-    }
-    let st = app.state::<AppState>();
-    let action = {
+    // the key as configured on the profile this deck shows
+    let found = {
+        let st = app.state::<AppState>();
         let cfg = st.config.lock().unwrap();
         let active = st.active.lock().unwrap();
-        active.get(deck).and_then(|id| cfg.profile(id)).and_then(|p| p.keys.get(key as usize)).map(|k| k.action.clone())
+        active.get(deck).and_then(|id| cfg.profile(id)).and_then(|p| p.keys.get(key as usize).map(|k| (p.id.clone(), k.clone())))
     };
+    let Some((pid, kc)) = found else { return };
+    // a key with a "hold" action (or a timer, held to reset): the tap runs on release
+    let timer = matches!(&kc.action, Action::Live { source } if source == "timer" || source == "pomodoro");
+    if kc.hold.is_some() || timer {
+        if down {
+            let at = keys::press(deck, key);
+            let (app, deck, pid, kc) = (app.clone(), deck.to_string(), pid.clone(), kc.clone());
+            thread::spawn(move || {
+                thread::sleep(keys::HOLD);
+                if !keys::held(&deck, key, at) {
+                    return;
+                }
+                match (&kc.hold, &kc.action) {
+                    (Some(h), _) => run_key_action(&app, &deck, h.clone()),
+                    (None, Action::Live { source }) => {
+                        keys::live_hold(source, &pid, key);
+                        refresh_live_keys(&app, true);
+                    }
+                    _ => {}
+                }
+            });
+        } else if keys::release(deck, key) {
+            tap_key(app, deck, &pid, key, &kc);
+        }
+        return;
+    }
+    if down {
+        tap_key(app, deck, &pid, key, &kc);
+    }
+}
+
+/// A key tapped: live keys, folders, toggles, then the action itself.
+fn tap_key(app: &AppHandle, deck: &str, pid: &str, key: u8, kc: &KeyConfig) {
+    match &kc.action {
+        Action::Live { source } => {
+            if let Some(a) = keys::live_tap(source, pid, key) {
+                run_key_action(app, deck, a);
+            }
+            refresh_live_keys(app, true);
+            return;
+        }
+        Action::Folder { profile } => {
+            set_active(app, deck, profile, true);
+            return;
+        }
+        _ => {}
+    }
+    if let Some(t) = &kc.toggle {
+        // each tap alternates: the key's action turns it on, the toggle's action turns it off
+        let was_on = keys::is_on(pid, key);
+        keys::flip(pid, key);
+        run_key_action(app, deck, if was_on { t.action.clone() } else { kc.action.clone() });
+        push_profile(app, pid);
+        return;
+    }
+    run_key_action(app, deck, kc.action.clone());
+}
+
+/// Run what a key does (its action, a hold or a toggle's other action) for this deck.
+fn run_key_action(app: &AppHandle, deck: &str, action: Action) {
+    let st = app.state::<AppState>();
     match action {
-        Some(Action::SwitchProfile { profile }) => set_active(app, deck, &profile, true),
-        Some(Action::None) | None => {}
-        Some(a) => {
+        Action::SwitchProfile { profile } | Action::Folder { profile } => set_active(app, deck, &profile, true),
+        Action::None | Action::Live { .. } | Action::Agent { .. } => {}
+        a => {
             // a "switch profile" step inside a sequence takes effect on this deck too
             let switch = match &a {
                 Action::Sequence { steps, .. } => steps.iter().rev().find_map(|s| match s {
@@ -285,6 +345,68 @@ pub(crate) fn on_key(app: &AppHandle, deck: &str, key: u8, down: bool) {
             if let Some(p) = switch {
                 set_active(app, deck, &p, true);
             }
+        }
+    }
+}
+
+/// Redraw every connected deck that shows this profile (a toggle changed state).
+fn push_profile(app: &AppHandle, pid: &str) {
+    let st = app.state::<AppState>();
+    let ids: Vec<String> = {
+        let active = st.active.lock().unwrap();
+        st.decks.connected().into_iter().filter(|l| active.get(&l.id).map(String::as_str) == Some(pid)).map(|l| l.id).collect()
+    };
+    for id in ids {
+        push_deck(app, &id);
+    }
+}
+
+static LIVE_SHOWN: Mutex<Option<HashMap<(String, u8), String>>> = Mutex::new(None);
+
+/// Live keys on every connected deck: send what changed (`force`: right after a tap).
+pub(crate) fn refresh_live_keys(app: &AppHandle, force: bool) {
+    let st = app.state::<AppState>();
+    let jobs: Vec<(String, bool, Vec<(u8, String, String, String, String)>)> = {
+        let cfg = st.config.lock().unwrap();
+        let active = st.active.lock().unwrap();
+        st.decks
+            .connected()
+            .into_iter()
+            .filter_map(|l| {
+                let p = active.get(&l.id).and_then(|a| cfg.profile(a))?;
+                let ks: Vec<_> = p.keys.iter().enumerate().filter_map(|(k, key)| match &key.action {
+                    Action::Live { source } => {
+                        let (text, c) = keys::live_text(source, &p.id, k as u8);
+                        let color = if c.is_empty() { key.color.clone() } else { c.to_string() };
+                        let name = if key.label.is_empty() { keys::live_name(source).to_string() } else { key.label.clone() };
+                        Some((k as u8, text, color, name, source.clone()))
+                    }
+                    _ => None,
+                }).collect();
+                (!ks.is_empty()).then(|| (l.id.clone(), is_screen(&l.model), ks))
+            })
+            .collect()
+    };
+    let mut shown = LIVE_SHOWN.lock().unwrap();
+    let shown = shown.get_or_insert_with(HashMap::new);
+    for (id, pro, ks) in jobs {
+        let mut drew = false;
+        for (k, text, color, name, _) in ks {
+            let sig = format!("{text}|{color}|{name}");
+            if !force && shown.get(&(id.clone(), k)) == Some(&sig) {
+                continue;
+            }
+            shown.insert((id.clone(), k), sig);
+            st.decks.send(&id, format!("L {k} {color}"));
+            if pro {
+                st.decks.send(&id, format!("T {k} {}", ascii(&name).trim()));
+                st.decks.send(&id, format!("G {k} txt {}", ascii(&text).trim()));
+                st.decks.send(&id, format!("IH {k} -"));
+            }
+            drew = true;
+        }
+        if pro && drew {
+            st.decks.send(&id, "R");
         }
     }
 }
@@ -371,11 +493,17 @@ fn pro_glyph(a: &Action, cfg: &Config) -> String {
         Action::None => "none".into(),
         Action::OpenApp { name, .. } => format!("txt {}", ascii(&mono(name))),
         Action::OpenUrl { .. } => "txt www".into(),
-        Action::Shortcut { mods, key } => {
-            let mut parts: Vec<String> = ["ctrl", "alt", "shift", "cmd"]
+        Action::Shortcut { mods, key, win, mac } => {
+            let own = if cfg!(windows) { win.as_ref() } else { mac.as_ref() };
+            let (mods, key) = match own.filter(|k| !k.key.is_empty()) {
+                Some(k) => (&k.mods, &k.key),
+                None => (mods, key),
+            };
+            let mut parts: Vec<String> = ["win", "ctrl", "alt", "shift", "cmd"]
                 .iter()
                 .filter(|m| mods.iter().any(|x| x == *m))
                 .map(|m| match *m {
+                    "win" => "Win",
                     "cmd" => if cfg!(windows) { "Ctrl" } else { "Cmd" },
                     "ctrl" => "Ctrl",
                     "alt" => if cfg!(windows) { "Alt" } else { "Opt" },
@@ -396,6 +524,19 @@ fn pro_glyph(a: &Action, cfg: &Config) -> String {
         }
         .into(),
         Action::Shell { .. } => "txt >_".into(),
+        Action::System { id } => format!("txt {}", match id.as_str() {
+            "screenshot" => "Print",
+            "lock" => "Lock",
+            "desktop" => "Desk",
+            "clipboard" => "Clip",
+            "emoji" => ":)",
+            "desktopNext" => "Desk >",
+            "desktopPrev" => "< Desk",
+            _ => "Tasks",
+        }),
+        Action::Live { source } => format!("txt {}", ascii(&keys::live_text(source, "", 0).0).trim()),
+        Action::Folder { .. } => "txt ...".into(),
+        Action::Webhook { .. } => "txt www".into(),
         Action::SwitchProfile { profile } => {
             format!("txt {}", ascii(&mono(&cfg.profile(profile).map(|p| p.name.clone()).unwrap_or_default())))
         }
@@ -483,14 +624,45 @@ pub(crate) fn push_deck(app: &AppHandle, id: &str) {
                     continue;
                 }
             }
+            // live keys: their value, drawn by the deck (refresh_live_keys keeps it current)
+            if let Action::Live { source } = &key.action {
+                if pk != Some(k as u8) {
+                    let (text, c) = keys::live_text(source, &p.id, k as u8);
+                    let color = if c.is_empty() { key.color.clone() } else { c.to_string() };
+                    let name = if key.label.is_empty() { keys::live_name(source).to_string() } else { key.label.clone() };
+                    st.decks.send(id, format!("L {k} {color}"));
+                    if pro {
+                        st.decks.send(id, format!("T {k} {}", ascii(&name).trim()));
+                        st.decks.send(id, format!("G {k} txt {}", ascii(&text).trim()));
+                        st.decks.send(id, format!("IH {k} -"));
+                    }
+                    LIVE_SHOWN.lock().unwrap().get_or_insert_with(HashMap::new).insert((id.to_string(), k as u8), format!("{text}|{color}|{name}"));
+                    continue;
+                }
+            }
+            // a toggle key that is on shows its "on" look (name, colour, face)
+            let on = key.toggle.as_ref().filter(|_| keys::is_on(&p.id, k as u8));
+            let (label, kcolor, kaction) = match on {
+                Some(t) => (
+                    if t.label.is_empty() { key.label.clone() } else { t.label.clone() },
+                    if t.color.is_empty() { key.color.clone() } else { t.color.clone() },
+                    &t.action,
+                ),
+                None => (key.label.clone(), key.color.clone(), &key.action),
+            };
             // the MX's profile key is always white, whatever the profile has there
-            let color = if pk == Some(k as u8) { "ffffff" } else { key.color.as_str() };
+            let color = if pk == Some(k as u8) { "ffffff" } else { kcolor.as_str() };
             st.decks.send(id, format!("L {k} {color}"));
             if pro {
-                let label = if key.label.is_empty() && key.action != Action::None { String::new() } else { ascii(&key.label) };
+                let label = if label.is_empty() && *kaction != Action::None { String::new() } else { ascii(&label) };
                 st.decks.send(id, format!("T {k} {}", label.trim()));
-                st.decks.send(id, format!("G {k} {}", pro_glyph(&key.action, &cfg)));
-                let map_key = if big { format!("{}#L", p.id) } else { p.id.clone() };
+                st.decks.send(id, format!("G {k} {}", pro_glyph(kaction, &cfg)));
+                let map_key = match (big, on.is_some()) {
+                    (true, true) => format!("{}#Lon", p.id),
+                    (true, false) => format!("{}#L", p.id),
+                    (false, true) => format!("{}#on", p.id),
+                    (false, false) => p.id.clone(),
+                };
                 let hash = st.icon_map.lock().unwrap().get(&map_key).and_then(|v| v.get(k).cloned().flatten());
                 let hash = hash.filter(|h| st.tile_icons.join(h).exists());
                 st.decks.send(id, format!("IH {k} {}", hash.as_deref().unwrap_or("-")));
@@ -1307,6 +1479,15 @@ pub fn run() {
                         phase = !phase;
                         refresh_agent_keys(&app, Some(phase));
                     }
+                });
+            }
+            // live keys (clock, timers, CPU…): once a second, only what changed is sent
+            {
+                let app = app.handle().clone();
+                thread::spawn(move || loop {
+                    thread::sleep(Duration::from_millis(1000));
+                    keys::sample();
+                    refresh_live_keys(&app, false);
                 });
             }
             // keep the Pro status-bar / MX OLED clock right (the decks count on their own in between)

@@ -90,7 +90,9 @@ pub fn list() -> Vec<AppInfo> {
                     .filter(|t| t.extension().is_some_and(|x| x.eq_ignore_ascii_case("exe")))
                     .and_then(|t| t.file_stem())
                     .map(|s| s.to_string_lossy().to_string());
-                out.push(AppInfo { name, path: p.to_string_lossy().to_string(), bundle_id: exe, icon: None });
+                // icon: from the program the shortcut opens (else the shortcut itself), see icon_data_url
+                let icon = target.filter(|t| Path::new(t).exists()).unwrap_or_else(|| p.to_string_lossy().to_string());
+                out.push(AppInfo { name, path: p.to_string_lossy().to_string(), bundle_id: exe, icon: Some(icon) });
             } else if depth > 0 && p.is_dir() {
                 scan_lnk(&p, depth - 1, out);
             }
@@ -132,8 +134,19 @@ $list=@(Get-StartApps | Where-Object { $_.AppID -like '*!*' } | ForEach-Object {
     [xml]$m = Get-Content -LiteralPath (Join-Path $loc 'AppxManifest.xml')
     $a = @($m.Package.Applications.Application) | Where-Object { $_.Id -eq $aid } | Select-Object -First 1
     if ($a.Executable) { $exe=[IO.Path]::GetFileNameWithoutExtension($a.Executable) }
+    # the app-list logo: Assets\X.png exists as X.targetsize-48.png, X.scale-200.png...
+    $lg = $a.VisualElements.Square44x44Logo
+    if ($lg) {
+      $f = Join-Path $loc $lg; $d = Split-Path $f; $st = [IO.Path]::GetFileNameWithoutExtension($f)
+      $c = @(Get-ChildItem -LiteralPath $d -Filter "$st*.png" -ErrorAction SilentlyContinue)
+      $pick = ($c | Where-Object { $_.Name -like '*targetsize-48_altform-unplated*' } | Select-Object -First 1)
+      if (-not $pick) { $pick = ($c | Where-Object { $_.Name -like '*targetsize-48*' } | Select-Object -First 1) }
+      if (-not $pick) { $pick = ($c | Where-Object { $_.Name -like '*scale-200*' } | Select-Object -First 1) }
+      if (-not $pick) { $pick = ($c | Select-Object -First 1) }
+      if ($pick) { $logo = $pick.FullName }
+    }
   }
-  [pscustomobject]@{n=$_.Name; id=$_.AppID; exe=$exe}
+  [pscustomobject]@{n=$_.Name; id=$_.AppID; exe=$exe; logo=$logo}
 })
 ConvertTo-Json -InputObject $list -Compress"#;
     #[derive(serde::Deserialize)]
@@ -141,6 +154,7 @@ ConvertTo-Json -InputObject $list -Compress"#;
         n: String,
         id: String,
         exe: Option<String>,
+        logo: Option<String>,
     }
     let out = Command::new("powershell.exe")
         .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", PS])
@@ -155,12 +169,50 @@ ConvertTo-Json -InputObject $list -Compress"#;
             path: format!("shell:AppsFolder\\{}", r.id),
             // "ApplicationFrameHost"-style hosts are not useful ids
             bundle_id: r.exe.filter(|e| !e.is_empty()),
-            icon: None,
+            icon: r.logo.filter(|l| !l.is_empty()),
         })
         .collect()
 }
 
+/// Windows: an app's icon as a PNG data URL. `src` is a Store app's logo (a PNG, used as is) or a
+/// program / shortcut, whose icon PowerShell extracts once into the cache (64 px).
+#[cfg(windows)]
+pub fn icon_data_url(src: &str, cache_dir: &Path) -> Option<String> {
+    use std::os::windows::process::CommandExt;
+    let bytes = if src.to_lowercase().ends_with(".png") {
+        fs::read(src).ok()?
+    } else {
+        let mut h = DefaultHasher::new();
+        src.hash(&mut h);
+        let png = cache_dir.join(format!("{:016x}.png", h.finish()));
+        if !png.exists() {
+            fs::create_dir_all(cache_dir).ok()?;
+            let ps = r#"param($src, $out)
+Add-Type -AssemblyName System.Drawing
+$i = [System.Drawing.Icon]::ExtractAssociatedIcon($src)
+if (-not $i) { exit 1 }
+$b = $i.ToBitmap(); $o = New-Object System.Drawing.Bitmap 64, 64
+$g = [System.Drawing.Graphics]::FromImage($o)
+$g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+$g.DrawImage($b, 0, 0, 64, 64); $o.Save($out, [System.Drawing.Imaging.ImageFormat]::Png)"#;
+            let script = format!("& {{ {ps} }} '{}' '{}'", src.replace('\'', "''"), png.to_string_lossy().replace('\'', "''"));
+            let ok = Command::new("powershell.exe")
+                .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", &script])
+                .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+                .output()
+                .map(|o| o.status.success())
+                .unwrap_or(false);
+            if !ok || !png.exists() {
+                return None;
+            }
+        }
+        fs::read(png).ok()?
+    };
+    Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
+}
+
 /// Convert an .icns to a 64 px PNG (cached) and return it as a data URL.
+#[cfg(not(windows))]
 pub fn icon_data_url(icns: &str, cache_dir: &Path) -> Option<String> {
     let mut h = DefaultHasher::new();
     icns.hash(&mut h);
