@@ -52,18 +52,28 @@ function ShortcutField({ mods, keyName, onChange, compact = false }: { mods: str
   const [rec, setRec] = useState(false);
   useEffect(() => {
     if (!rec) return;
+    // Windows: the system keeps Win+… (Win+Shift+S, Win+V…) from the window, so the app reads the
+    // keyboard itself; the window still swallows keys meanwhile
+    let live = true;
+    if (isWindows) {
+      api.captureChord()
+        .then((c) => { if (live) onChange(c.mods, c.key); })
+        .catch(() => {})
+        .finally(() => { if (live) setRec(false); });
+    }
     const h = (e: KeyboardEvent) => {
       e.preventDefault();
       e.stopPropagation();
+      if (isWindows) return;
       if (e.key === "Escape" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && keyName) { setRec(false); return; }
       const k = keyFromEvent(e);
       if (!k) return; // only a modifier so far
-      const m = [e.ctrlKey && (isWindows ? "cmd" : "ctrl"), e.altKey && "alt", e.shiftKey && "shift", e.metaKey && "cmd"].filter(Boolean) as string[];
+      const m = [e.ctrlKey && "ctrl", e.altKey && "alt", e.shiftKey && "shift", e.metaKey && "cmd"].filter(Boolean) as string[];
       onChange(m, k);
       setRec(false);
     };
     window.addEventListener("keydown", h, true);
-    return () => window.removeEventListener("keydown", h, true);
+    return () => { live = false; window.removeEventListener("keydown", h, true); };
   }, [rec, keyName, onChange]);
 
   return (

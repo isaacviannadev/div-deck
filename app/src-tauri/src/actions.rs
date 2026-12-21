@@ -269,7 +269,7 @@ fn parse_mod(m: &str) -> Option<Key> {
         "ctrl" | "Control" => Key::Control,
         "alt" | "Alt" => Key::Alt,
         "shift" | "Shift" => Key::Shift,
-        "Meta" => Key::Meta,
+        "Meta" | "win" => Key::Meta,   // "win": the Windows key, recorded on Windows
         _ => return None,
     })
 }

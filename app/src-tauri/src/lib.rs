@@ -7,6 +7,7 @@ mod logi;
 mod peek;
 mod profilekey;
 mod rest;
+mod chord;
 mod recorder;
 mod presets;
 mod presets_v1;
@@ -849,6 +850,13 @@ fn emit_macro(app: &AppHandle, state: &'static str, steps: Option<Vec<Action>>, 
     let _ = app.emit("macro://state", MacroEvent { state, steps, error });
 }
 
+/// Read one shortcut straight from the keyboard (Windows: the system keeps Win+… combinations from
+/// the app's window). Elsewhere "unsupported": the editor listens in its window.
+#[tauri::command]
+async fn capture_chord() -> Result<chord::Chord, String> {
+    tauri::async_runtime::spawn_blocking(chord::capture).await.map_err(|e| e.to_string())?
+}
+
 /// Arm the recorder: the next deck key (or macro_start) begins recording.
 #[tauri::command]
 fn macro_arm(app: AppHandle) -> Result<(), String> {
@@ -1346,6 +1354,7 @@ pub fn run() {
             request_accessibility,
             open_accessibility_settings,
             macro_arm,
+            capture_chord,
             macro_start,
             macro_stop,
             macro_cancel,

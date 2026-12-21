@@ -149,15 +149,16 @@ export function hostTargets(a: Extract<Action, { type: "changeHost" }>) {
 export const shortDevice = (n: string) => n.replace(/\s+for (Mac|Business)$/i, "");
 const MOUSE_LABEL = { left: "esquerdo", right: "direito", middle: "do meio" } as const;
 
-const MOD_ORDER = ["ctrl", "alt", "shift", "cmd"];
-const MOD_GLYPH: Record<string, string> = { ctrl: "⌃", alt: "⌥", shift: "⇧", cmd: "⌘" };
+// "win" (the Windows key) exists only on Windows; "cmd" there means Ctrl (profiles made on a Mac)
+const MOD_ORDER = ["win", "ctrl", "alt", "shift", "cmd"];
+const MOD_GLYPH: Record<string, string> = { ctrl: "⌃", alt: "⌥", shift: "⇧", cmd: "⌘", win: "⊞" };
 const KEY_GLYPH: Record<string, string> = {
   Return: "↩", Space: "Espaço", Tab: "⇥", Escape: "esc", Backspace: "⌫", Delete: "⌦",
   Left: "←", Right: "→", Up: "↑", Down: "↓", Home: "↖", End: "↘", PageUp: "⇞", PageDown: "⇟",
 };
 // declared before MODS: MODS reads it while the module loads (on Windows it was still undefined)
-const WIN_MOD: Record<string, string> = { ctrl: "Ctrl", alt: "Alt", shift: "Shift", cmd: "Ctrl" };
-export const MODS = (isWindows ? ["ctrl", "alt", "shift"] : MOD_ORDER).map((m) => ({ id: m, glyph: isWindows ? WIN_MOD[m] : MOD_GLYPH[m] }));
+const WIN_MOD: Record<string, string> = { win: "Win", ctrl: "Ctrl", alt: "Alt", shift: "Shift", cmd: "Ctrl" };
+export const MODS = (isWindows ? ["win", "ctrl", "alt", "shift"] : ["ctrl", "alt", "shift", "cmd"]).map((m) => ({ id: m, glyph: isWindows ? WIN_MOD[m] : MOD_GLYPH[m] }));
 
 export function formatShortcut(mods: string[], key: string) {
   if (isWindows) {

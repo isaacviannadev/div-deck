@@ -201,6 +201,8 @@ export const api = {
   openAccessibilitySettings: () => call<void>("open_accessibility_settings"),
   logiDevices: () => call<LogiDevice[]>("logi_devices"),
   macroArm: () => call<void>("macro_arm"),
+  /** Windows: one shortcut read from the keyboard itself (Win+… never reaches the window). */
+  captureChord: () => call<{ mods: string[]; key: string }>("capture_chord"),
   macroStart: () => call<void>("macro_start"),
   macroStop: () => call<void>("macro_stop"),
   macroCancel: () => call<void>("macro_cancel"),
