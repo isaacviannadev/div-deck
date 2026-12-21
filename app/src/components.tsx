@@ -376,7 +376,7 @@ export function KeyEditor({ model = "mx", index, value, profiles, pressColor, bg
           <>
             <p className="step-lead">O que esta tecla faz?</p>
             <div className="types">
-              {ACTION_TYPES.map((t) => (
+              {ACTION_TYPES.filter((t) => !t.screen || isScreen(model) || a.type === t.type).map((t) => (
                 <button key={t.type} className={`type ${a.type === t.type ? "on" : ""}`}
                   onClick={() => {
                     if (a.type !== t.type) setAction(defaultAction(t.type, profiles), autoLabel(a) ? "" : undefined);
@@ -413,13 +413,14 @@ export function KeyEditor({ model = "mx", index, value, profiles, pressColor, bg
                     onChange={(v) => { if (v) onChange({ ...value, toggle: { action: structuredClone(value.action), label: "", color: "ff453a" } }); else { const { toggle: _t, ...r } = value; onChange(r); } }} />
                   {value.toggle && (
                     <>
-                      <p className="hint">1º toque: a ação de cima, e a tecla fica <b>ligada</b> com o nome e a cor abaixo. 2º toque: esta ação, e volta ao normal. Ex.: mudo / com som.</p>
+                      <p className="hint">1º toque: a ação de cima, e a tecla fica <b>ligada</b> com {isScreen(model) ? "o nome e a cor" : "a luz"} abaixo. 2º toque: esta ação, e volta ao normal. Ex.: mudo / com som.</p>
                       <SubAction value={value.toggle.action} profiles={profiles} onChange={(t) => onChange({ ...value, toggle: { ...value.toggle!, action: t } })} />
-                      <label className="row">
+                      {isScreen(model) && <label className="row">
                         <span>Nome ligada</span>
                         <input className="row-input" value={value.toggle.label} placeholder={value.label || "Igual"} maxLength={14}
                           onChange={(e) => onChange({ ...value, toggle: { ...value.toggle!, label: e.target.value } })} />
-                      </label>
+                      </label>}
+                      <div className="group-title">{isScreen(model) ? "Cor ligada" : "Luz ligada (LED)"}</div>
                       <div className="swatches">
                         {SWATCHES.map((c) => (
                           <button key={c} className={`swatch ${value.toggle!.color === c ? "on" : ""}`} style={{ background: `#${c}` }}
@@ -436,7 +437,7 @@ export function KeyEditor({ model = "mx", index, value, profiles, pressColor, bg
 
         {step === "look" && (
           <>
-            <p className="step-lead">Como a tecla aparece {isScreen(model) ? "na tela" : "no deck"} <small>(opcional)</small></p>
+            <p className="step-lead">{isScreen(model) ? "Como a tecla aparece na tela" : "Nome e luz da tecla"} <small>(opcional)</small></p>
             <div className="group">
               <label className="row">
                 <span>Nome</span>
@@ -463,15 +464,16 @@ export function KeyEditor({ model = "mx", index, value, profiles, pressColor, bg
                 </div>
               </>
             )}
-            {!(isScreen(model) && value.bgImage) && (
+            {!isScreen(model) && <p className="hint">O nome aparece no app e na espiada; as teclas do MX não têm tela.</p>}
+            {isScreen(model) && !value.bgImage && (
               <>
-                <div className="group-title">Ícone <small>· aparece na tela do DIV Deck Touch</small></div>
+                <div className="group-title">Ícone <small>· aparece na tela do Touch e do Pro</small></div>
                 <div className="group pad">
                   <IconPicker value={value} onChange={(icon) => onChange({ ...value, icon })} />
                 </div>
               </>
             )}
-            <div className="group-title">{isScreen(model) ? "Cor" : "Luz"}</div>
+            <div className="group-title">{isScreen(model) ? "Cor" : <>Luz da tecla <small>· a cor que o LED acende no MX</small></>}</div>
             <div className="group pad">
               <div className="swatches">
                 {SWATCHES.map((c) => (
@@ -515,7 +517,7 @@ export function KeyEditor({ model = "mx", index, value, profiles, pressColor, bg
                 <span>Nome</span><span className="row-value">{value.label || "—"}</span><span className="chev">›</span>
               </button>
               <button className="row link" onClick={() => setStep("look")}>
-                <span>{isScreen(model) ? "Cor" : "Luz"}</span>
+                <span>{isScreen(model) ? "Cor" : "Luz (LED)"}</span>
                 <span className="row-value"><i className="dot" style={{ background: `#${value.color}` }} /> #{value.color}</span><span className="chev">›</span>
               </button>
             </div>
@@ -634,7 +636,7 @@ function ActionFields({ a, profiles, onChange, autoLabel, inStep = false, folder
               </button>
             ))}
           </div>
-          <p className="hint">{LIVE_SOURCES.find((x) => x.id === a.source)?.hint} Nas telas (Touch e Pro) o valor aparece na tecla e atualiza sozinho; no MX, a luz muda de cor enquanto um cronômetro corre.</p>
+          <p className="hint">{LIVE_SOURCES.find((x) => x.id === a.source)?.hint} O valor aparece na tecla e atualiza sozinho.</p>
         </>
       )}
       {a.type === "folder" && <FolderFields a={a} profiles={profiles} folders={folders} onChange={onChange} />}

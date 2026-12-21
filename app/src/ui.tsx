@@ -68,19 +68,18 @@ export function Icon({ name, size = 18, className }: { name: IconName; size?: nu
 
 // ------------------------------------------------------------------ actions
 
-export const ACTION_TYPES: { type: ActionType; label: string; icon: IconName }[] = [
+/** What a key can do. `screen`: only on decks with a screen (Touch, Pro): the MX has no display to show it. */
+export const ACTION_TYPES: { type: ActionType; label: string; icon: IconName; screen?: boolean }[] = [
   { type: "openApp", label: "Abrir app", icon: "app" },
   { type: "shortcut", label: "Atalho", icon: "command" },
   { type: "media", label: "Mídia", icon: "play" },
   { type: "openUrl", label: "Link", icon: "link" },
   { type: "typeText", label: "Texto", icon: "type" },
   { type: "shell", label: "Comando", icon: "terminal" },
-  { type: "system", label: "Sistema", icon: "gear" },
-  { type: "webhook", label: "Webhook", icon: "globe" },
   { type: "switchProfile", label: "Perfil", icon: "layers" },
   { type: "sequence", label: "Sequência", icon: "steps" },
   { type: "system", label: "Sistema", icon: "gear" },
-  { type: "live", label: "Ao vivo", icon: "pulse" },
+  { type: "live", label: "Ao vivo", icon: "pulse", screen: true },
   { type: "folder", label: "Pasta", icon: "folder" },
   { type: "webhook", label: "Webhook", icon: "globe" },
   { type: "changeHost", label: "Trocar PC", icon: "swap" },
@@ -124,6 +123,8 @@ export const STEP_TYPES: { type: ActionType; label: string; icon: IconName }[] =
   { type: "openUrl", label: "Link", icon: "link" },
   { type: "media", label: "Mídia", icon: "play" },
   { type: "shell", label: "Comando", icon: "terminal" },
+  { type: "system", label: "Sistema", icon: "gear" },
+  { type: "webhook", label: "Webhook", icon: "globe" },
   { type: "switchProfile", label: "Perfil", icon: "layers" },
 ];
 
