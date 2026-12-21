@@ -166,6 +166,10 @@ fn run_at(action: &Action, depth: u8) -> Result<(), String> {
                 Some(k) => (&k.mods, &k.key),
                 None => (mods, key),
             };
+            #[cfg(target_os = "macos")]
+            if let Some(r) = mac_system_shortcut(mods, key) {
+                return r;
+            }
             chord(mods, key)
         }
     }
@@ -277,6 +281,35 @@ fn shell(command: &str, powershell: bool) -> Result<(), String> {
     spawn("cmd.exe", &["/C", command])
 }
 
+/// macOS only obeys some of its own shortcuts from the real keyboard (screenshots, Mission Control,
+/// switching desktops): a recorded ⌘⇧4 sent as a synthetic key does nothing. Those go the direct way.
+#[cfg(target_os = "macos")]
+fn mac_system_shortcut(mods: &[String], key: &str) -> Option<Result<(), String>> {
+    let has = |m: &str| mods.iter().any(|x| x == m);
+    let only = |want: &[&str]| want.iter().all(|m| has(m)) && mods.len() == want.len();
+    let keys = |script: &str| spawn("/usr/bin/osascript", &["-e", &format!("tell application \"System Events\" to {script}")]);
+    Some(match key {
+        // ⌘⇧3 whole screen, ⌘⇧4 a selection (+⌃: to the clipboard), ⌘⇧5 the toolbar
+        "3" if only(&["cmd", "shift"]) => spawn("/usr/sbin/screencapture", &[&desktop_shot()]),
+        "3" if only(&["cmd", "shift", "ctrl"]) => spawn("/usr/sbin/screencapture", &["-c"]),
+        "4" if only(&["cmd", "shift"]) => spawn("/usr/sbin/screencapture", &["-i", &desktop_shot()]),
+        "4" if only(&["cmd", "shift", "ctrl"]) => spawn("/usr/sbin/screencapture", &["-i", "-c"]),
+        "5" if only(&["cmd", "shift"]) => spawn("/usr/bin/open", &["-a", "Screenshot"]),
+        "Up" if only(&["ctrl"]) => spawn("/usr/bin/open", &["-a", "Mission Control"]),
+        "Right" if only(&["ctrl"]) => keys("key code 124 using control down"),
+        "Left" if only(&["ctrl"]) => keys("key code 123 using control down"),
+        _ => return None,
+    })
+}
+
+/// Where ⌘⇧3 / ⌘⇧4 put the picture: the Desktop, named like macOS does.
+#[cfg(target_os = "macos")]
+fn desktop_shot() -> String {
+    let home = std::env::var("HOME").unwrap_or_default();
+    let now = chrono::Local::now();
+    format!("{home}/Desktop/Captura de Tela {}.png", now.format("%Y-%m-%d às %H.%M.%S"))
+}
+
 /// The system actions, each the way its OS does it.
 fn system(id: &str) -> Result<(), String> {
     let s = |v: &[&str]| v.iter().map(|m| m.to_string()).collect::<Vec<_>>();
@@ -298,17 +331,21 @@ fn system(id: &str) -> Result<(), String> {
             _ => Err(format!("unknown system action '{id}'")),
         }
     }
+    // macOS takes its own shortcuts (⌘⇧5, ⌃→, ⌃⌘Q…) only from the real keyboard, not from synthetic
+    // key events: open the system's own app, or have System Events press the keys
     #[cfg(not(windows))]
     {
+        let _ = s;
+        let keys = |script: &str| spawn("/usr/bin/osascript", &["-e", &format!("tell application \"System Events\" to {script}")]);
         match id {
-            "screenshot" => chord(&s(&["cmd", "shift"]), "5"),
-            "lock" => chord(&s(&["ctrl", "cmd"]), "q"),
-            "desktop" => chord(&[], "F11"),
+            "screenshot" => spawn("/usr/bin/open", &["-a", "Screenshot"]),
+            "lock" => keys("keystroke \"q\" using {control down, command down}"),
+            "desktop" => spawn("/System/Applications/Mission Control.app/Contents/MacOS/Mission Control", &["1"]),
             "clipboard" => Err("o macOS não tem histórico da área de transferência".into()),
-            "emoji" => chord(&s(&["ctrl", "cmd"]), "Space"),
-            "desktopNext" => chord(&s(&["ctrl"]), "Right"),
-            "desktopPrev" => chord(&s(&["ctrl"]), "Left"),
-            "overview" => chord(&s(&["ctrl"]), "Up"),
+            "emoji" => keys("key code 49 using {control down, command down}"),
+            "desktopNext" => keys("key code 124 using control down"),
+            "desktopPrev" => keys("key code 123 using control down"),
+            "overview" => spawn("/usr/bin/open", &["-a", "Mission Control"]),
             _ => Err(format!("unknown system action '{id}'")),
         }
     }

@@ -90,9 +90,9 @@ export const ACTION_TYPES: { type: ActionType; label: string; icon: IconName }[]
 
 /** System actions (each done the right way on its OS); `mac: false` = Windows only. */
 export const SYSTEM_ACTIONS: { id: SystemId; label: string; hint: string; mac?: boolean }[] = [
-  { id: "screenshot", label: "Recortar tela", hint: isWindows ? "Win+Shift+S" : "⌘⇧5" },
+  { id: "screenshot", label: "Recortar tela", hint: isWindows ? "Win+Shift+S" : "Captura de Tela (⌘⇧5)" },
   { id: "lock", label: "Bloquear o computador", hint: isWindows ? "Win+L" : "⌃⌘Q" },
-  { id: "desktop", label: "Mostrar a área de trabalho", hint: isWindows ? "Win+D" : "F11" },
+  { id: "desktop", label: "Mostrar a área de trabalho", hint: isWindows ? "Win+D" : "Mission Control" },
   { id: "clipboard", label: "Histórico da área de transferência", hint: "Win+V", mac: false },
   { id: "emoji", label: "Emojis", hint: isWindows ? "Win+." : "⌃⌘Espaço" },
   { id: "overview", label: isWindows ? "Visão de tarefas" : "Mission Control", hint: isWindows ? "Win+Tab" : "⌃↑" },
