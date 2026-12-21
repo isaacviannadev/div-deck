@@ -575,3 +575,11 @@ button.device:hover { background: var(--fill); }
 /* a second action (hold / toggle) in the key editor */
 .subaction { display: grid; gap: 8px; padding: 10px; margin: 4px 0 8px; border-radius: 10px; background: color-mix(in srgb, var(--text, #fff) 5%, transparent); }
 .types.media .type small { display: block; font-size: 11px; opacity: .65; margin-top: 2px; }
+
+/* text-only choices (Sistema, Ao vivo): a card each, the chosen one tinted and outlined */
+.types .type.opt { background: var(--fill); padding: 9px 6px 8px; justify-content: center; text-align: center; }
+.types .type.opt:hover { background: var(--fill-2); }
+.types .type.opt.on { background: color-mix(in srgb, var(--accent) 22%, transparent); box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--text); }
+.types .type.opt.on small { opacity: .85; }
+/* "Mais": room between the switches and what each one opens */
+.group.more { display: grid; gap: 10px; }

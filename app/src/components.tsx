@@ -400,7 +400,7 @@ export function KeyEditor({ model = "mx", index, value, profiles, pressColor, bg
             {!["agent", "live", "folder"].includes(a.type) && (
               <>
                 <div className="group-title">Mais <small>· opcional</small></div>
-                <div className="group pad">
+                <div className="group pad more">
                   <Toggle label="Segurar faz outra coisa" checked={!!value.hold}
                     onChange={(v) => { if (v) onChange({ ...value, hold: defaultAction("shortcut", profiles) }); else { const { hold: _h, ...r } = value; onChange(r); } }} />
                   {value.hold && (
@@ -619,7 +619,7 @@ function ActionFields({ a, profiles, onChange, autoLabel, inStep = false, folder
       {a.type === "system" && (
         <div className="types media">
           {SYSTEM_ACTIONS.filter((x) => isWindows || x.mac !== false).map((x) => (
-            <button key={x.id} className={`type ${a.id === x.id ? "on" : ""}`} title={x.hint}
+            <button key={x.id} className={`type opt ${a.id === x.id ? "on" : ""}`} title={x.hint}
               onClick={() => onChange({ type: "system", id: x.id }, auto(a) ? x.label : undefined)}>
               <span>{x.label}</span><small className="muted">{x.hint}</small>
             </button>
@@ -630,7 +630,7 @@ function ActionFields({ a, profiles, onChange, autoLabel, inStep = false, folder
         <>
           <div className="types media">
             {LIVE_SOURCES.filter((x) => !isWindows || x.win !== false).map((x) => (
-              <button key={x.id} className={`type ${a.source === x.id ? "on" : ""}`}
+              <button key={x.id} className={`type opt ${a.source === x.id ? "on" : ""}`}
                 onClick={() => onChange({ type: "live", source: x.id }, auto(a) ? "" : undefined)}>
                 <span>{x.label}</span>
               </button>
