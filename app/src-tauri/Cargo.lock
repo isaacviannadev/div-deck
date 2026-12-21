@@ -1018,7 +1018,7 @@ dependencies = [
 
 [[package]]
 name = "divdeck"
-version = "0.6.30"
+version = "0.6.31"
 dependencies = [
  "base64 0.23.1",
  "chrono",
