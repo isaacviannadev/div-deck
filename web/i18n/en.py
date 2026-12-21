@@ -281,4 +281,15 @@ PAIRS = [
 ('>Todas as versões</a>', '>All releases</a>'),
 # waitlist links: English form UI
 ('?hl=pt-BR"', '?hl=en"'),
+# ---- 0.6.30 features
+('<b>Teclas ao vivo</b>', '<b>Live keys</b>'),
+('Hora, data, cronômetro, pomodoro, uso de CPU e de memória direto na tecla, atualizando sozinhos. No pomodoro, um toque começa e segurar zera.', 'Time, date, stopwatch, pomodoro, CPU and memory use right on the key, updating on their own. On the pomodoro, a tap starts it and a hold resets it.'),
+('<b>Toque, segure, alterne</b>', '<b>Tap, hold, toggle</b>'),
+('Cada tecla pode fazer uma coisa no toque e outra ao segurar. Ou alternar entre dois estados, como mudo e com som, mudando nome e cor na tela.', 'Each key can do one thing on a tap and another when held. Or switch between two states, like muted and unmuted, with its name and colour changing on the screen.'),
+('<b>Pastas</b>', '<b>Folders</b>'),
+('Precisa de mais de 15 teclas? Uma tecla abre uma pasta com outras 15, e a primeira volta para o perfil.', 'Need more than 15 keys? A key opens a folder with 15 more, and its first key takes you back.'),
+('<b>Ações do sistema</b>', '<b>System actions</b>'),
+('Recortar a tela, bloquear, mostrar a área de trabalho, histórico da área de transferência, emojis e áreas de trabalho virtuais, do jeito certo no Mac e no Windows.', 'Screen snip, lock, show desktop, clipboard history, emoji and virtual desktops, done the right way on Mac and on Windows.'),
+('<b>Webhooks e Home Assistant</b>', '<b>Webhooks and Home Assistant</b>'),
+('Acenda a luz da sala, dispare uma automação ou chame qualquer serviço da web com um toque.', 'Turn on the living-room light, run an automation or call any web service with a tap.'),
 ]
