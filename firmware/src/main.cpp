@@ -20,7 +20,7 @@
 //     C <epoch>                                   local time (seconds, already in the user's zone) - OLED clock
 //     N <name>                                    active profile name - OLED
 //     H <mask>                                    OLED: bit0 on, bit1 time, bit2 date, bit3 profile (saved)
-//     G <mode>                                    light slit: 0 off, 1 rainbow (default), 2 breathe in the press colour (saved)
+//     G <mode>                                    light strip: 0 off, 1 rainbow (default), 2 breathe in the press colour (saved)
 //     Z <0|1>                                     1: the computer is locked or unused - the keys show the wave; 0: the profile again
 //     I                                           diagnostics: "I2C <addresses found> OLED <ok|none>"
 //     M [l1|l2|l3]                                OLED message over everything else (an AI agent asking): small, big, small line; bare "M" clears
@@ -362,18 +362,25 @@ static void pollSerial() {
   }
 }
 
-// ---------------------------------------------------------------- light slit
+// ---------------------------------------------------------------- light strip
 // Rainbow that flows along the strip; while no app is connected it pulses cyan like the keys.
 static void renderGlow(uint32_t now) {
   uint8_t pulse = 40 + (uint8_t)(215.0f * (0.5f + 0.5f * sinf(now / 600.0f)));
+  uint32_t frame[GLOW_COUNT];
+  uint32_t level = 0;                 // sum of every colour channel, 0-255 each
   for (uint8_t i = 0; i < GLOW_COUNT; i++) {
     uint32_t c = 0;
     if (noHost()) c = scale(strip.Color(0, 200, 255), pulse);
-    else if (glowMode == 1) c = glow.ColorHSV((uint16_t)(now * 12) + i * (65536 / 8));
+    else if (glowMode == 1) c = glow.ColorHSV((uint16_t)(now * 12) + i * (65536 / GLOW_COUNT));
     else if (glowMode == 2) c = scale(pressColor, pulse);
-    glow.setPixelColor(i, glow.gamma32(c));
+    frame[i] = glow.gamma32(c);
+    level += ((frame[i] >> 16) & 0xFF) + ((frame[i] >> 8) & 0xFF) + (frame[i] & 0xFF);
   }
-  glow.setBrightness(brightness);
+  uint32_t bri = brightness;
+  uint32_t ma = level * 20 / 255 * bri / 255;
+  if (ma > GLOW_MA_MAX) bri = bri * GLOW_MA_MAX / ma;
+  glow.setBrightness(bri);            // before the pixels: it applies as they are set
+  for (uint8_t i = 0; i < GLOW_COUNT; i++) glow.setPixelColor(i, frame[i]);
   glow.show();
 }
 
